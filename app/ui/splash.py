@@ -102,9 +102,8 @@ class SplashScreen(ctk.CTkToplevel):
         # ---- logo 容器（place，relx/relwidth 控制左右留白） ----
         self._logo_wrap = ctk.CTkFrame(card, fg_color=_CHROMA_KEY,
                                        corner_radius=0)
-        # 注意：x 与 relx 会**叠加**（Tk 的 place 语义）—— 两个都给会让
-        # 偏移翻倍（logo 和进度条整体右移、右边顶到窗口边）。
-        # 只用 relx/relwidth，绝对像素由 relx 换算。
+        # 注意：x 与 relx 会**叠加**（Tk 的 place 语义），
+        # 所以这里只用 relx/relwidth，绝对像素由 relx 换算得出
         self._logo_wrap.place(y=24, relx=self._inner_relx,
                               relwidth=self._inner_relw)
         self._logo_wrap.grid_columnconfigure(0, weight=1)
@@ -121,6 +120,24 @@ class SplashScreen(ctk.CTkToplevel):
         self._animate_progress()
 
     # ------------------------------------------------------------------
+    def _entrance(self, progress_y: float):
+        """入场：整窗淡入 + logo/进度条从下方浮上来。"""
+        try:
+            from ..theme import Anim
+            from . import motion
+            rise = Anim.RISE_PX
+            dur = Anim.SPLASH_MS
+            motion.slide(self._logo_wrap, lambda: 24 + rise,
+                         lambda v: self._logo_wrap.place_configure(y=int(v)),
+                         24, duration=dur)
+            motion.slide(self.progress, lambda: progress_y + rise,
+                         lambda v: self.progress.place_configure(y=int(v)),
+                         progress_y, duration=dur)
+            self.attributes("-alpha", 0.0)
+            motion.fade_in(self, dur)
+        except Exception:  # noqa: BLE001, S110
+            pass
+
     def _load_and_place_logo(self):
         """窗口映射后：按真实宽度加载 logo，动态调整窗口高度和子控件位置"""
         logo = self._build_logo_image()
@@ -163,6 +180,8 @@ class SplashScreen(ctk.CTkToplevel):
             print(f"[splash] 进度条定位失败：{e}")
 
         self._resize_to_content(total_h)
+        # 最后再放动画：位置都算完了，浮上来才是干净的
+        self._entrance(progress_y)
 
     def _resize_to_content(self, content_h: int):
         try:
@@ -283,6 +302,17 @@ class SplashScreen(ctk.CTkToplevel):
         self._force_after_id = None
         self._close_after_id = None
 
+        # 淡出再销毁（motion 保证 on_done 一定会被调用，动画没跑完也不影响流程）
+        try:
+            from ..theme import Anim
+            from . import motion
+            motion.fade_out(self, Anim.WINDOW_MS, self._finish_close)
+            return
+        except Exception:  # noqa: BLE001, S110
+            pass
+        self._finish_close()
+
+    def _finish_close(self):
         try:
             self.destroy()
         except Exception as e:  # noqa: BLE001

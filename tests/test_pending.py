@@ -342,14 +342,22 @@ class TestPendingWindow(_Base):
         self.assertTrue(win._closed)
 
     def test_has_tall_layout_and_warning_style(self):
+        """
+        补入面板现在的主窗口内的右侧抽屉（不再独立窗口）：
+        高瘦布局与警示色保留，但**不能**再是 Toplevel / 模态。
+        """
         src = (_ROOT / "app" / "ui" / "widgets"
                / "pending_window.py").read_text(encoding="utf-8")
-        self.assertIn("_WIN_W, _WIN_H = 500, 720", src)
+        self.assertIn("class PendingWindow(ctk.CTkFrame)", src)
+        self.assertNotIn("CTkToplevel", src, "不该再开独立窗口")
+        self.assertIn("_DRAWER_W = 500", src)
         self.assertIn("Color.WARNING", src)
-        self.assertIn("self.transient(", src)
-        self.assertNotIn(".grab_set(", src, "补入窗口不能模态阻塞主窗口")
+        self.assertNotIn(".grab_set(", src, "补入面板不能模态阻塞主窗口")
         self.assertNotIn(".wait_window(", src, "不能嵌套事件循环")
         self.assertIn("_DROP_H = 150", src)
+        # 抽屉要能贴着宿主右边滑入滑出
+        self.assertIn("def _drawer_geom(", src)
+        self.assertIn("_place_at(", src)
 
 
 # ======================================================================

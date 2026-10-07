@@ -26,7 +26,7 @@ import customtkinter as ctk
 
 from ...core import database as db
 from ...core import dbmigrate as mig
-from ...theme import Color, Font, Size
+from ...theme import Anim, Color, Font, Size
 from .dialog import alert, confirm
 
 _PAD = 16
@@ -46,67 +46,114 @@ def _open_folder(path: Path) -> None:
         pass
 
 
-class DatabaseDialog(ctk.CTkToplevel):
-    """数据库位置设置（非模态，可边看边操作）。"""
+class DatabaseDialog(ctk.CTkFrame):
+    """数据库位置设置：**窗内弹层**（遮罩 + 居中卡片），不新开窗口。"""
+
+    _W = 600
+    _H = 460
 
     def __init__(self, parent, on_done: Callable[[], None] | None = None):
-        super().__init__(parent)
+        host = parent.winfo_toplevel() if parent is not None else parent
+        super().__init__(host, fg_color=Color.GLASS_SURFACE,
+                         corner_radius=Size.RADIUS_CARD,
+                         border_width=1,
+                         border_color=Color.GLASS_HIGHLIGHT,
+                         width=self._W, height=self._H)
+        self._host = host
         self._on_done = on_done
         self._busy = False
 
-        self.title("数据库位置")
-        self.geometry("560x420")
-        self.configure(fg_color=Color.WINDOW_BG)
-        self.resizable(False, False)
+        # 遮罩铺满宿主窗口 → 等效模态
+        self._scrim = ctk.CTkFrame(host, fg_color="#0B0B0D", corner_radius=0)
         try:
-            self.transient(parent)
-            self.update_idletasks()
-            px = parent.winfo_rootx() + (parent.winfo_width() - 560) // 2
-            py = parent.winfo_rooty() + (parent.winfo_height() - 420) // 2
-            self.geometry(f"+{max(0, px)}+{max(0, py)}")
-        except Exception:  # noqa: BLE001, S110
-            pass
+            self._scrim.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+            for seq in ("<Button-1>", "<Button-2>", "<Button-3>",
+                        "<MouseWheel>"):
+                self._scrim.bind(seq, lambda _e: "break")
+        except Exception:  # noqa: BLE001
+            self._scrim = None
+
+        # 卡片居中 + 上浮入场
         try:
+            self.place(relx=0.5, rely=0.5, anchor="center")
+            self.lift()
             from .. import motion
-            motion.slide_in_dialog(self, self.winfo_x(), self.winfo_y())
+            shift = Anim.RISE_PX / max(self._H, 1)
+            motion.slide(self, lambda: 0.5 + shift,
+                         lambda v: self.place(relx=0.5, rely=v,
+                                              anchor="center"),
+                         0.5, duration=Anim.DIALOG_MS)
         except Exception:  # noqa: BLE001, S110
             pass
 
-        wrap = ctk.CTkFrame(self, fg_color=Color.TRANSPARENT)
-        wrap.pack(fill="both", expand=True, padx=_PAD, pady=_PAD)
-        wrap.grid_columnconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
 
-        ctk.CTkLabel(wrap, text="数据库位置",
-                     font=Font.TITLE, text_color=Color.TEXT_PRIMARY,
-                     fg_color=Color.TRANSPARENT, anchor="w")\
-            .grid(row=0, column=0, sticky="w")
+        self._build_header()
+        self._build_body()
+
+        # Esc 关闭
+        try:
+            self.bind_all("<Escape>", lambda _e: self.destroy(), add="+")
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+        self._refresh()
+
+    # ------------------------------------------------------------------
+    def _build_header(self):
+        header = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE,
+                              border_color=Color.GLASS_HIGHLIGHT,
+                              border_width=1, corner_radius=0, height=48)
+        header.grid(row=0, column=0, sticky="ew")
+        header.grid_propagate(False)
+        header.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(header, text="数据库位置",
+                     font=(Font.FAMILY, 15, "bold"),
+                     text_color=Color.TEXT_PRIMARY,
+                     fg_color=Color.TRANSPARENT)\
+            .grid(row=0, column=0, sticky="w", padx=20)
+
+        ctk.CTkButton(header, text="✕", width=32, height=32,
+                      font=Font.BODY, corner_radius=6,
+                      fg_color=Color.TRANSPARENT,
+                      hover_color=Color.BORDER,
+                      text_color=Color.TEXT_SECONDARY,
+                      command=self.destroy)\
+            .grid(row=0, column=1, sticky="e", padx=12)
+
+    def _build_body(self):
+        wrap = ctk.CTkFrame(self, fg_color=Color.TRANSPARENT)
+        wrap.grid(row=1, column=0, sticky="nsew", padx=_PAD, pady=_PAD)
+        wrap.grid_columnconfigure(0, weight=1)
 
         self.path_label = ctk.CTkLabel(
             wrap, text="", font=Font.SMALL, text_color=Color.ACCENT,
             fg_color=Color.TRANSPARENT, anchor="w", justify="left",
-            wraplength=500)
-        self.path_label.grid(row=1, column=0, sticky="w", pady=(6, 2))
+            wraplength=self._W - 80)
+        self.path_label.grid(row=0, column=0, sticky="w", pady=(0, 2))
 
         self.stat_label = ctk.CTkLabel(
             wrap, text="", font=Font.TINY, text_color=Color.TEXT_MUTED,
             fg_color=Color.TRANSPARENT, anchor="w", justify="left")
-        self.stat_label.grid(row=2, column=0, sticky="w")
+        self.stat_label.grid(row=1, column=0, sticky="w")
 
         self.progress = ctk.CTkProgressBar(
             wrap, height=6, corner_radius=3,
             fg_color=Color.BORDER, progress_color=Color.ACCENT)
         self.progress.set(0)
-        self.progress.grid(row=3, column=0, sticky="ew", pady=(10, 4))
+        self.progress.grid(row=2, column=0, sticky="ew", pady=(10, 4))
         self.progress.grid_remove()
 
         self.status = ctk.CTkLabel(
             wrap, text="", font=Font.SMALL, text_color=Color.TEXT_SECONDARY,
             fg_color=Color.TRANSPARENT, anchor="w", justify="left",
-            wraplength=500)
-        self.status.grid(row=4, column=0, sticky="w")
+            wraplength=self._W - 80)
+        self.status.grid(row=3, column=0, sticky="w")
 
         btns = ctk.CTkFrame(wrap, fg_color=Color.TRANSPARENT)
-        btns.grid(row=5, column=0, sticky="ew", pady=(14, 0))
+        btns.grid(row=4, column=0, sticky="ew", pady=(14, 0))
         btns.grid_columnconfigure((0, 1), weight=1)
         self._btns = []
         specs = [
@@ -127,7 +174,17 @@ class DatabaseDialog(ctk.CTkToplevel):
             b.grid(row=i // 2, column=i % 2, sticky="ew", padx=3, pady=3)
             self._btns.append(b)
 
-        self._refresh()
+    def destroy(self):
+        try:
+            self.unbind_all("<Escape>")
+        except Exception:  # noqa: BLE001, S110
+            pass
+        try:
+            if self._scrim is not None:
+                self._scrim.destroy()
+        except Exception:  # noqa: BLE001, S110
+            pass
+        super().destroy()
 
     # ------------------------------------------------------------------
     def _refresh(self):
@@ -177,7 +234,8 @@ class DatabaseDialog(ctk.CTkToplevel):
     def _pick_folder(self, title: str) -> Path | None:
         try:
             from tkinter import filedialog
-            chosen = filedialog.askdirectory(title=title, parent=self)
+            chosen = filedialog.askdirectory(title=title,
+                                             parent=self._host)
         except Exception:  # noqa: BLE001
             chosen = None
         return Path(chosen) if chosen else None

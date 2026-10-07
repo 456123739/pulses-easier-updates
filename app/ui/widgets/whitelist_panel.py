@@ -26,6 +26,7 @@ import customtkinter as ctk
 
 from ...core import database as db
 from ...theme import Color, Font, Size
+from .dialog import alert, prompt
 
 try:
     from tkinterdnd2 import DND_FILES
@@ -297,88 +298,28 @@ class WhitelistPanel(ctk.CTkFrame):
     def _on_add(self):
         if self._collapsed:
             self._toggle()
+        prompt(
+            self, "新增白名单",
+            "输入路径（相对整合包根）\n"
+            "子文件夹用 / 分隔，例如 config/foo",
+            placeholder="例如 mods 或 config/foo",
+            confirm_text="添加", cancel_text="取消",
+            validate=self._validate,
+            on_result=self._apply_add)
 
-        dialog = ctk.CTkToplevel(self)
-        dialog.title("新增白名单")
-        dialog.geometry("400x200")
-        dialog.configure(fg_color=Color.WINDOW_BG)
-        dialog.transient(self.winfo_toplevel())
-        dialog.grab_set()
-
-        ctk.CTkLabel(
-            dialog,
-            text="输入路径（相对整合包根）\n"
-                 "子文件夹用 / 分隔，例如 config/foo",
-            font=Font.SMALL, text_color=Color.TEXT_SECONDARY,
-            fg_color=Color.TRANSPARENT, justify="left", anchor="w")\
-            .pack(anchor="w", padx=16, pady=(16, 4))
-
-        var = ctk.StringVar()
-        entry = ctk.CTkEntry(
-            dialog, textvariable=var, font=Font.BODY,
-            fg_color=Color.LOG_BG, border_width=0,
-            text_color=Color.TEXT_PRIMARY, height=32,
-            placeholder_text="例如 mods 或 config/foo")
-        entry.pack(fill="x", padx=16, pady=(0, 8))
-        entry.focus_set()
-
-        err_label = ctk.CTkLabel(
-            dialog, text="", font=Font.TINY,
-            text_color=Color.ERROR,
-            fg_color=Color.TRANSPARENT, anchor="w")
-        err_label.pack(anchor="w", padx=16, pady=(0, 8))
-
-        def commit():
-            ok, norm, err = self._validate(var.get())
-            if not ok:
-                err_label.configure(text=err)
-                return
-            self._items.append(norm)
-            self._rebuild_rows()
-            self._save()
-            dialog.destroy()
-
-        ctk.CTkButton(
-            dialog, text="添加", height=32,
-            font=Font.BUTTON, corner_radius=Size.RADIUS_BUTTON,
-            fg_color=Color.ACCENT, hover_color=Color.ACCENT_HOVER,
-            text_color=Color.TEXT_ON_ACCENT,
-            command=commit)\
-            .pack(fill="x", padx=16, pady=(0, 16))
-
-        entry.bind("<Return>", lambda e: commit())
+    def _apply_add(self, ok: bool, path: str):
+        if not ok:
+            return
+        self._items.append(path)
+        self._rebuild_rows()
+        self._save()
 
     # ------------------------------------------------------------------
-    # 错误提示弹窗
+    # 错误提示（窗内弹层，不新开窗口）
     # ------------------------------------------------------------------
     def _toast(self, title: str, message: str):
-        """轻量错误提示弹窗"""
         try:
-            dialog = ctk.CTkToplevel(self)
-            dialog.title(title)
-            dialog.geometry("360x160")
-            dialog.configure(fg_color=Color.WINDOW_BG)
-            dialog.transient(self.winfo_toplevel())
-            dialog.grab_set()
-
-            ctk.CTkLabel(dialog, text=title, font=Font.BODY_B,
-                         text_color=Color.ERROR,
-                         fg_color=Color.TRANSPARENT, anchor="w")\
-                .pack(anchor="w", padx=16, pady=(16, 4))
-
-            ctk.CTkLabel(dialog, text=message, font=Font.SMALL,
-                         text_color=Color.TEXT_PRIMARY,
-                         fg_color=Color.TRANSPARENT, anchor="w",
-                         justify="left", wraplength=320)\
-                .pack(anchor="w", padx=16, pady=(0, 12))
-
-            ctk.CTkButton(
-                dialog, text="知道了", height=32,
-                font=Font.BUTTON, corner_radius=Size.RADIUS_BUTTON,
-                fg_color=Color.ACCENT, hover_color=Color.ACCENT_HOVER,
-                text_color=Color.TEXT_ON_ACCENT,
-                command=dialog.destroy)\
-                .pack(fill="x", padx=16, pady=(0, 16))
+            alert(self, title, message, level="error")
         except Exception:  # noqa: BLE001, S110
             pass
 

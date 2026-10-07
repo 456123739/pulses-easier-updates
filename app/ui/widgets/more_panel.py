@@ -118,6 +118,27 @@ class MorePanel(ctk.CTkFrame):
             self.arrow.configure(text="▼")
             self.body.grid()
             self._refresh_size()
+            self._expand_anim()
+
+    def _expand_anim(self):
+        """展开动画：内容从压暗渐变回原色 + 顶部内边距轻微回落（"伸出"感）。"""
+        try:
+            from ...theme import Anim
+            from .. import motion, polish
+            rows = [c for c in self.body.winfo_children()]
+            polish.cascade(rows, duration=Anim.SWITCH_MS, step=35, amount=0.4)
+            start = 10
+
+            def _pad(t: float):
+                try:
+                    self.body.grid_configure(pady=(round(
+                        motion.lerp(start, 0, t)), 0))
+                except Exception:  # noqa: BLE001, S110
+                    pass
+
+            motion.animate(self.body, Anim.SWITCH_MS, _pad)
+        except Exception:  # noqa: BLE001, S110
+            pass
 
     def _refresh_size(self):
         try:

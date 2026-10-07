@@ -39,7 +39,16 @@ _DROP_H = 150
 _LIST_H = 96
 
 
-class PendingWindow(ctk.CTkToplevel):
+class PendingWindow(ctk.CTkFrame):
+    """
+    受阻/补齐面板：**主窗口内的右侧抽屉**（非模态，不加遮罩）。
+
+    原来是个独立的 500x720 窗口（会进任务栏、会被拖走）。现在贴在主窗口
+    右侧滑入滑出，主窗口照常可用 —— 非模态的设计意图不变。
+    """
+
+    _DRAWER_W = 500
+
     def __init__(self, master, *,
                  mode: str = "wait",
                  items: list[dict] | None = None,
@@ -82,16 +91,7 @@ class PendingWindow(ctk.CTkToplevel):
     # ==================================================================
     def _build(self):
         try:
-            self.title("更新受阻" if self.mode == "wait"
-                       else "上次更新未完成")
-            self.geometry(f"{_WIN_W}x{_WIN_H}")
-            self.minsize(_WIN_MIN_W, _WIN_MIN_H)
-            self.configure(fg_color=Color.WINDOW_BG)
-            self.protocol("WM_DELETE_WINDOW", self.hide_window)
-            try:
-                self.transient(self.master)  # type: ignore[arg-type]
-            except Exception:  # noqa: BLE001, S110
-                pass
+            self.configure(fg_color=Color.GLASS_SURFACE)
         except Exception:  # noqa: BLE001, S110
             pass
 
@@ -106,7 +106,7 @@ class PendingWindow(ctk.CTkToplevel):
         except Exception:  # noqa: BLE001, S110
             pass
 
-        head = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        head = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                             corner_radius=Size.RADIUS_CARD)
         head.grid(row=1, column=0, sticky="ew",
                   padx=Size.PAD_PANEL, pady=(Size.PAD_PANEL, 8))
@@ -134,7 +134,7 @@ class PendingWindow(ctk.CTkToplevel):
                               padx=12, pady=(4, 10))
 
         # 目录条（滚轮切页 / 点击跳页）
-        nav = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        nav = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                            corner_radius=Size.RADIUS_CARD)
         nav.grid(row=2, column=0, sticky="ew",
                  padx=Size.PAD_PANEL, pady=(0, 8))
@@ -193,7 +193,7 @@ class PendingWindow(ctk.CTkToplevel):
         self._list_rows: dict[str, ctk.CTkButton] = {}
 
         # 当前页详情
-        detail = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        detail = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                               corner_radius=Size.RADIUS_CARD)
         detail.grid(row=3, column=0, sticky="ew",
                     padx=Size.PAD_PANEL, pady=(0, 8))
@@ -632,12 +632,66 @@ class PendingWindow(ctk.CTkToplevel):
             except Exception:  # noqa: BLE001, S110
                 pass
 
-    def hide_window(self):
-        """收起（不是放弃）：主窗口那边会留一个"打开补入窗口"的入口。"""
+    def _host(self):
         try:
-            self.withdraw()
+            return self.master.winfo_toplevel()
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _apply_size(self, w: int, h: int) -> None:
+        """占位保留（尺寸改由 _place_at 直接设置，见下）。"""
+        try:
+            self.configure(width=w, height=h)
         except Exception:  # noqa: BLE001, S110
             pass
+
+    def _place_at(self, x: int, w: int, h: int) -> None:
+        """
+        把抽屉放到 (x, 0) 并指定尺寸。
+
+        注意：CTk 的 `place()` 明确禁止传 width/height（会抛 ValueError），
+        所以这里直接调 tkinter 原生的 place_configure —— 对 place 管理的
+        部件来说，尺寸只能这么给。
+        """
+        import tkinter as tk
+        try:
+            tk.Frame.place_configure(self, x=int(x), y=0,
+                                     width=int(w), height=int(h))
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+    def _drawer_geom(self):
+        """抽屉贴在宿主窗口右侧：返回 (x, y, w, h, 隐藏时用的 x)。"""
+        host = self._host()
+        try:
+            W = max(600, host.winfo_width())
+            H = max(400, host.winfo_height())
+        except Exception:  # noqa: BLE001
+            W, H = 1440, 860
+        w = min(self._DRAWER_W, W - 40)
+        x = W - w
+        return x, 0, w, H, x + 40
+
+    def hide_window(self):
+        """收起（不是放弃）：滑出右侧，主窗口那边留一个"打开补入窗口"的入口。"""
+        try:
+            from .. import motion
+            x, _y, w, h, off = self._drawer_geom()
+
+            def _done():
+                try:
+                    self.place_forget()
+                except Exception:  # noqa: BLE001, S110
+                    pass
+
+            motion.slide(self, lambda: x,
+                         lambda v: self._place_at(v, w, h), off,
+                         duration=180, on_done=_done)
+        except Exception:  # noqa: BLE001
+            try:
+                self.place_forget()
+            except Exception:  # noqa: BLE001, S110
+                pass
         if self.on_hide is not None:
             try:
                 self.on_hide()
@@ -645,13 +699,57 @@ class PendingWindow(ctk.CTkToplevel):
                 pass
 
     def show_window(self):
+        """从右侧滑入。"""
         try:
-            self.deiconify()
+            from .. import motion
+            x, _y, w, h, off = self._drawer_geom()
+            self._place_at(off, w, h)
+            self._last_geom = None
             self.lift()
-            self.focus_force()
+            motion.slide(self, lambda: off,
+                         lambda v: self._place_at(v, w, h), x,
+                         duration=220)
+            self._bind_host_resize()
         except Exception:  # noqa: BLE001, S110
             pass
         self._show_first_unresolved()
+
+    def _bind_host_resize(self):
+        host = self._host()
+        if host is None or getattr(self, "_resize_bound", False):
+            return
+        self._resize_bound = True
+        try:
+            self._resize_bound_id = host.bind("<Configure>",
+                                              self._on_host_resize, add="+")
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+    def _on_host_resize(self, _event=None):
+        """
+        宿主窗口尺寸变了 → 抽屉跟着贴右边。
+
+        必须防重入 + 只在几何真的变了才动：否则 place 又会触发
+        <Configure>，互相激起来就是死循环（真机测试卡死过）。
+        """
+        if getattr(self, "_resizing", False):
+            return
+        if not self.winfo_ismapped():
+            return
+        try:
+            x, y, w, h, _off = self._drawer_geom()
+        except Exception:  # noqa: BLE001
+            return
+        if getattr(self, "_last_geom", None) == (x, y, w, h):
+            return
+        self._resizing = True
+        try:
+            self._place_at(x, w, h)
+            self._last_geom = (x, y, w, h)
+        except Exception:  # noqa: BLE001, S110
+            pass
+        finally:
+            self._resizing = False
 
     def destroy(self):
         self._closed = True
@@ -663,6 +761,17 @@ class PendingWindow(ctk.CTkToplevel):
         self._after_ids.clear()
         self._retrying.clear()
         self._drops.clear()
+        try:
+            host = self._host()
+            fid = getattr(self, "_resize_bound_id", None)
+            if host is not None and fid:
+                host.unbind("<Configure>", fid)
+        except Exception:  # noqa: BLE001, S110
+            pass
+        try:
+            self.place_forget()
+        except Exception:  # noqa: BLE001, S110
+            pass
         try:
             super().destroy()
         except Exception:  # noqa: BLE001, S110

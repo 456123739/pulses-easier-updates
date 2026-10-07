@@ -13,6 +13,7 @@ import customtkinter as ctk
 from ...core import database as db
 from ...core import downloader as dl_mod
 from ...theme import Color, Font, Size
+from .tooltip import attach_tooltip
 
 _CATEGORIES = [
     ("download", "下载 · RideX", db.DEFAULT_DOWNLOAD_OPTIONS,
@@ -77,38 +78,10 @@ class _FieldRow:
             corner_radius=getattr(Size, "RADIUS_INPUT", 6))
         self.entry.grid(row=0, column=1, sticky="ew")
 
-        self._tip: ctk.CTkToplevel | None = None
+        # 悬停说明（窗内提示卡片，不新开窗口）
+        tip_text = f"{desc}\n\n例如：{example}" if example else desc
         for w in (self.label_widget, self.entry):
-            w.bind("<Enter>", lambda e, d=desc, x=example:
-                   self._show_tip(d, x), add=True)  # type: ignore[arg-type]
-            w.bind("<Leave>", lambda e: self._hide_tip(), add=True)  # type: ignore[arg-type]
-
-    def _show_tip(self, desc: str, example: str):
-        if self._tip is not None:
-            return
-        try:
-            x = self.entry.winfo_rootx() + 10
-            y = self.entry.winfo_rooty() + self.entry.winfo_height() + 6
-            self._tip = ctk.CTkToplevel(self.parent)
-            self._tip.wm_overrideredirect(True)
-            self._tip.configure(fg_color=Color.LOG_BG)
-            self._tip.geometry(f"+{x}+{y}")
-            text = f"{desc}\n\n例如：{example}" if example else desc
-            ctk.CTkLabel(
-                self._tip, text=text, font=Font.SMALL,
-                text_color=Color.TEXT_PRIMARY, fg_color=Color.LOG_BG,
-                justify="left", wraplength=380, anchor="w")\
-                .pack(padx=10, pady=8)
-        except Exception:  # noqa: BLE001
-            self._tip = None
-
-    def _hide_tip(self):
-        if self._tip is not None:
-            try:
-                self._tip.destroy()
-            except Exception:  # noqa: BLE001, S110
-                pass
-            self._tip = None
+            attach_tooltip(w, tip_text, wraplength=380)
 
     def get_value(self):
         raw = self.var.get().strip()
@@ -125,23 +98,36 @@ class _FieldRow:
         return raw
 
 
-class PreferencesDialog(ctk.CTkToplevel):
+class PreferencesDialog(ctk.CTkFrame):
+    """首选项：**窗内弹层**（遮罩 + 居中卡片），不再新开窗口。"""
+
     def __init__(self, parent,
                  on_saved: Callable[[], None] | None = None):
-        super().__init__(parent)
+        host = parent.winfo_toplevel() if parent is not None else None
+        super().__init__(host, fg_color=Color.GLASS_SURFACE,
+                         corner_radius=Size.RADIUS_CARD,
+                         border_width=1,
+                         border_color=Color.GLASS_HIGHLIGHT,
+                         width=860, height=620)
 
-        self.title("首选项")
-        self.geometry("860x620")
-        self.configure(fg_color=Color.WINDOW_BG)
-        self.transient(parent)
-        self.grab_set()
-        self.minsize(760, 520)
+        self._host = host
+        self._scrim = ctk.CTkFrame(host, fg_color="#0B0B0D", corner_radius=0)
+        try:
+            self._scrim.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+            for seq in ("<Button-1>", "<Button-2>", "<Button-3>",
+                        "<MouseWheel>"):
+                self._scrim.bind(seq, lambda _e: "break")
+        except Exception:  # noqa: BLE001
+            self._scrim = None
 
         try:
-            self.update_idletasks()
-            px = parent.winfo_rootx() + (parent.winfo_width() - 860) // 2
-            py = parent.winfo_rooty() + (parent.winfo_height() - 620) // 2
-            self.geometry(f"+{max(0, px)}+{max(0, py)}")
+            self.place(relx=0.5, rely=0.5, anchor="center")
+            self.lift()
+            from .. import motion
+            motion.slide(self, lambda: 0.5 + 12 / max(620, 1),
+                         lambda v: self.place(relx=0.5, rely=v,
+                                              anchor="center"), 0.5,
+                         duration=220)
         except Exception:  # noqa: BLE001, S110
             pass
 
@@ -161,7 +147,7 @@ class PreferencesDialog(ctk.CTkToplevel):
         self._switch_category("download")
 
     def _build_header(self):
-        header = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        header = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                               corner_radius=0, height=52)
         header.grid(row=0, column=0, columnspan=2, sticky="ew")
         header.grid_propagate(False)
@@ -200,7 +186,7 @@ class PreferencesDialog(ctk.CTkToplevel):
             self._cat_buttons[key] = btn
 
     def _build_body(self):
-        self.body = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        self.body = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                                  corner_radius=0)
         self.body.grid(row=1, column=1, sticky="nsew",
                        padx=12, pady=12)
@@ -208,14 +194,14 @@ class PreferencesDialog(ctk.CTkToplevel):
         self.body.grid_rowconfigure(0, weight=1)
 
         self.form_scroll = ctk.CTkScrollableFrame(
-            self.body, fg_color=Color.CARD_BG, corner_radius=0,
+            self.body, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1, corner_radius=0,
             scrollbar_button_color=Color.BORDER,
             scrollbar_button_hover_color=Color.ACCENT)
         self.form_scroll.grid(row=0, column=0, sticky="nsew")
         self.form_scroll.grid_columnconfigure(0, weight=1)
 
     def _build_footer(self):
-        footer = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        footer = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                               corner_radius=0, height=60)
         footer.grid(row=2, column=0, columnspan=2, sticky="ew")
         footer.grid_propagate(False)
@@ -241,7 +227,30 @@ class PreferencesDialog(ctk.CTkToplevel):
                       command=self.destroy)\
             .pack(side="right", padx=0, pady=12)
 
+    def _reveal_form(self):
+        """分类切换后：表单里的每一行依次"浮"出来（错开 18ms）。"""
+        try:
+            from .. import polish
+            polish.reveal(self.form_scroll.winfo_children(),
+                          step=18, shift=10, duration=200, amount=0.45)
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+    def destroy(self):
+        """窗内弹层：销毁时把遮罩一起清掉。"""
+        scrim = getattr(self, "_scrim", None)
+        try:
+            super().destroy()
+        finally:
+            try:
+                if scrim is not None:
+                    scrim.destroy()
+            except Exception:  # noqa: BLE001, S110
+                pass
+
     def _switch_category(self, key: str):
+        if key == self._current_cat and self._rows:
+            return
         self._current_cat = key
         for k, btn in self._cat_buttons.items():
             if k == key:
@@ -256,6 +265,11 @@ class PreferencesDialog(ctk.CTkToplevel):
         for w in self.form_scroll.winfo_children():
             w.destroy()
         self._rows.clear()
+        # 切分类时给新表单一点"入场"：错开淡入（Tk 无 alpha，用颜色渐显）
+        try:
+            self.after(10, self._reveal_form)
+        except Exception:  # noqa: BLE001, S110
+            pass
 
         if key == "about":
             self._build_about()
@@ -279,7 +293,7 @@ class PreferencesDialog(ctk.CTkToplevel):
             self._rows[opt_key] = row
 
     def _build_about(self):
-        frame = ctk.CTkFrame(self.form_scroll, fg_color=Color.CARD_BG)
+        frame = ctk.CTkFrame(self.form_scroll, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1)
         frame.pack(fill="both", expand=True, padx=20, pady=20)
 
         try:

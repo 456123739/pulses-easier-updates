@@ -40,7 +40,7 @@ from .widgets.strategy_table import StrategyTable
 
 class DeveloperView(ctk.CTkFrame):
     def __init__(self, master, **kwargs):
-        super().__init__(master, fg_color=Color.WORKSPACE_BG,
+        super().__init__(master, fg_color=Color.TRANSPARENT,
                          corner_radius=0, **kwargs)
 
         self.source_zip: Path | None = None
@@ -70,7 +70,7 @@ class DeveloperView(ctk.CTkFrame):
         self._build_right()
 
     def _build_left(self):
-        self.left = ctk.CTkFrame(self, fg_color=Color.WORKSPACE_BG,
+        self.left = ctk.CTkFrame(self, fg_color=Color.TRANSPARENT,
                                  corner_radius=0)
         self.left.grid(row=0, column=0, sticky="nsew",
                        padx=(Size.PAD_WORKSPACE, Size.GAP // 2),
@@ -116,7 +116,7 @@ class DeveloperView(ctk.CTkFrame):
                            pady=(Size.GAP, 0))
 
     def _build_right(self):
-        self.right = ctk.CTkFrame(self, fg_color=Color.WORKSPACE_BG,
+        self.right = ctk.CTkFrame(self, fg_color=Color.TRANSPARENT,
                                   corner_radius=0)
         self.right.grid(row=0, column=1, sticky="nsew",
                         padx=(Size.GAP // 2, Size.PAD_WORKSPACE),

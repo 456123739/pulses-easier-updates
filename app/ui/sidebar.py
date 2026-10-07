@@ -38,7 +38,7 @@ class Sidebar(ctk.CTkFrame):
                  app_state: AppState,
                  on_identity_changed: Callable[[str], None] | None = None,
                  **kwargs):
-        super().__init__(master, fg_color=Color.SIDEBAR_BG,
+        super().__init__(master, fg_color=Color.TRANSPARENT,
                          corner_radius=0, width=Size.SIDEBAR_W, **kwargs)
         self.grid_propagate(False)
 
@@ -46,6 +46,7 @@ class Sidebar(ctk.CTkFrame):
         self.on_identity_changed = on_identity_changed
         self._identity = "玩家"
         self._logo_image: ctk.CTkImage | None = None
+        self._paint_glass()
         self._current_info: ModpackInfo | None = None
 
         self.grid_columnconfigure(0, weight=1)
@@ -66,6 +67,18 @@ class Sidebar(ctk.CTkFrame):
         self.set_identity(self._identity)
 
     # ------------------------------------------------------------------
+    def _paint_glass(self):
+        """侧边栏也铺渐变底：玻璃卡片压在它上面才不显得"贴纸感"。"""
+        try:
+            from ..glass import GradientBackdrop
+            self.configure(fg_color=Color.GLASS_BG_TOP)
+            self._backdrop = GradientBackdrop(
+                self, top=Color.GLASS_BG_TOP, bottom=Color.GLASS_BG_BOTTOM)
+            self._backdrop.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+            self._backdrop.lower()
+        except Exception:  # noqa: BLE001
+            self._backdrop = None
+
     def _build_logo(self):
         f = ctk.CTkFrame(self, fg_color=Color.TRANSPARENT)
         f.grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 0))
@@ -203,7 +216,7 @@ class Sidebar(ctk.CTkFrame):
 
     # ------------------------------------------------------------------
     def _build_recent(self):
-        self.recent_card = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        self.recent_card = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                                         corner_radius=Size.RADIUS_CARD)
 
         header = ctk.CTkFrame(self.recent_card, fg_color=Color.TRANSPARENT)
@@ -312,7 +325,7 @@ class Sidebar(ctk.CTkFrame):
 
     # ------------------------------------------------------------------
     def _build_identity_switch(self):
-        wrap = ctk.CTkFrame(self, fg_color=Color.SIDEBAR_BG,
+        wrap = ctk.CTkFrame(self, fg_color=Color.TRANSPARENT,
                             height=50)
         wrap.place(relx=0, rely=1.0, relwidth=1.0,
                    anchor="sw", x=0, y=-12)

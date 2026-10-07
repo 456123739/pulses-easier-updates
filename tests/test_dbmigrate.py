@@ -21,10 +21,10 @@ _ROOT = _HERE.parent
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_HERE))
 
-import stubs                                     # noqa: E402
+import stubs
 
-from app.core import database as db              # noqa: E402
-from app.core import dbmigrate as mig            # noqa: E402
+from app.core import database as db
+from app.core import dbmigrate as mig
 
 
 def _write(path: Path, text: str):

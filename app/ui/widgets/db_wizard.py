@@ -6,7 +6,7 @@ db_wizard.py — 数据库向导
   - 定位已有数据库（选已有 db_root）
   - 跳过（后续可在开发者端再配置）
 
-UI 为 CTkToplevel 自定义弹窗，不使用系统对话框做选择面板。
+UI 为窗内弹层（CTkFrame + 遮罩 + 居中卡片），不使用系统对话框做选择面板。
 """
 
 from collections.abc import Callable
@@ -19,18 +19,48 @@ from ...core import database as db
 from ...theme import Color, Font, Size
 
 
-class DatabaseWizard(ctk.CTkToplevel):
+class DatabaseWizard(ctk.CTkFrame):
+    """数据库设置向导：**窗内弹层**（遮罩 + 居中卡片），不再新开窗口。"""
+
     def __init__(self, parent,
                  on_done: Callable[[bool], None] | None = None):
-        super().__init__(parent)
+        host = parent.winfo_toplevel() if parent is not None else None
+        super().__init__(host, fg_color=Color.GLASS_SURFACE,
+                         corner_radius=Size.RADIUS_CARD,
+                         border_width=1,
+                         border_color=Color.GLASS_HIGHLIGHT,
+                         width=560)
 
         self.on_done = on_done
+        self._host = host
 
-        self.title("Pulses Easier — 数据库设置")
-        self.geometry("560x320")
-        self.configure(fg_color=Color.WINDOW_BG)
-        self.transient(parent)
-        self.grab_set()
+        self._scrim = ctk.CTkFrame(host, fg_color="#0B0B0D", corner_radius=0)
+        try:
+            self._scrim.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+            for seq in ("<Button-1>", "<Button-2>", "<Button-3>",
+                        "<MouseWheel>"):
+                self._scrim.bind(seq, lambda _e: "break")
+        except Exception:  # noqa: BLE001
+            self._scrim = None
+
+        try:
+            self.place(relx=0.5, rely=0.5, anchor="center")
+            self.lift()
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+        try:
+            from .. import motion
+            try:
+                h = max(1, host.winfo_height())
+            except Exception:  # noqa: BLE001
+                h = 320
+            motion.slide(self, lambda: 0.5 + 14 / h,
+                         lambda v: self.place(relx=0.5, rely=v,
+                                              anchor="center"), 0.5,
+                         duration=200)
+        except Exception:  # noqa: BLE001, S110
+            pass
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
@@ -46,7 +76,7 @@ class DatabaseWizard(ctk.CTkToplevel):
             .pack(side="left", padx=16)
 
         # 内容区
-        body = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        body = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                             corner_radius=Size.RADIUS_CARD)
         body.grid(row=1, column=0, sticky="nsew", padx=16, pady=16)
         body.grid_columnconfigure(0, weight=1)
@@ -132,6 +162,18 @@ class DatabaseWizard(ctk.CTkToplevel):
     def _on_skip(self):
         self._finish(False)
 
+    def destroy(self):
+        """窗内弹层：销毁时把遮罩一起清掉。"""
+        scrim = getattr(self, "_scrim", None)
+        try:
+            super().destroy()
+        finally:
+            try:
+                if scrim is not None:
+                    scrim.destroy()
+            except Exception:  # noqa: BLE001, S110
+                pass
+
     def _finish(self, ok: bool):
         if self.on_done:
             self.on_done(ok)
@@ -155,5 +197,15 @@ def ensure_database(parent) -> bool:
 
     result = {"ok": False}
     wizard = DatabaseWizard(parent, on_done=lambda ok: result.update(ok=ok))
-    parent.wait_window(wizard)
+    try:
+        parent.wait_window(wizard)
+    except Exception:  # noqa: BLE001
+        # 窗内弹层不是 Toplevel，wait_window 用不了 → 自己泵事件等它关掉
+        import time as _t
+        while wizard.winfo_exists():
+            try:
+                parent.update()
+            except Exception:  # noqa: BLE001
+                break
+            _t.sleep(0.02)
     return result["ok"]

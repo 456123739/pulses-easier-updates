@@ -26,6 +26,7 @@ from ...core.markdown_renderer import (
 )
 from ...theme import Color, Font, Size
 from .dialog import alert
+from .tooltip import attach_tooltip
 
 _MONO_FONT_CANDIDATES = [
     "Sarasa Mono SC", "Sarasa Term SC", "Cascadia Mono",
@@ -169,12 +170,6 @@ class MarkdownEditor(ctk.CTkFrame):
 
         self._render_suspended = False
 
-        self._tip: ctk.CTkToplevel | None = None
-        self._tip_visible = False
-        self._tip_after_id: str | None = None
-        self._tip_widget = None
-        self._tip_text = ""
-
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
 
@@ -185,11 +180,6 @@ class MarkdownEditor(ctk.CTkFrame):
 
         self.editor._textbox.bind("<<Modified>>", self._on_modified)
         self.editor._textbox.edit_modified(False)
-
-        self.winfo_toplevel().bind("<Configure>", self._on_parent_configure,
-                                   add="+")
-        self.winfo_toplevel().bind("<Destroy>", self._on_parent_destroy,
-                                   add="+")
 
     # ------------------------------------------------------------------
     def _build_header(self):
@@ -225,7 +215,7 @@ class MarkdownEditor(ctk.CTkFrame):
             text_color=Color.TEXT_SECONDARY,
             command=self._open_full_preview)
         self.full_btn.grid(row=0, column=3, sticky="w", padx=(0, 6))
-        self._bind_tip(self.full_btn, "大屏预览（GitHub 风格）")
+        attach_tooltip(self.full_btn, "大屏预览（GitHub 风格）", delay=250)
 
         self.mode_switch = ctk.CTkSegmentedButton(
             bar, values=["编辑", "预览"],
@@ -264,7 +254,7 @@ class MarkdownEditor(ctk.CTkFrame):
             text_color=Color.TEXT_SECONDARY,
             command=self._toggle_advanced)
         self.more_btn.pack(side="left", padx=(6, 0))
-        self._bind_tip(self.more_btn, "展开更多格式")
+        attach_tooltip(self.more_btn, "展开更多格式", delay=250)
 
         self.advanced = ctk.CTkFrame(self.toolbar,
                                      fg_color=Color.TRANSPARENT)
@@ -282,7 +272,7 @@ class MarkdownEditor(ctk.CTkFrame):
             text_color=Color.TEXT_PRIMARY,
             command=lambda k=key: self._apply_format(k))
         btn.pack(side="left", padx=1)
-        self._bind_tip(btn, tooltip)
+        attach_tooltip(btn, tooltip, delay=250)
         return btn
 
     def _toggle_advanced(self):
@@ -293,88 +283,6 @@ class MarkdownEditor(ctk.CTkFrame):
         else:
             self.advanced.grid_remove()
             self.more_btn.configure(text="更多")
-
-    # ------------------------------------------------------------------
-    # Tooltip
-    # ------------------------------------------------------------------
-    def _bind_tip(self, widget, text: str):
-        widget.bind("<Enter>", lambda e, w=widget, t=text:
-                    self._schedule_show_tip(w, t), add="+")
-        widget.bind("<Leave>", lambda e: self._schedule_hide_tip(), add="+")
-        widget.bind("<ButtonPress>", lambda e: self._hide_tip_now(), add="+")
-
-    def _schedule_show_tip(self, widget, text: str):
-        self._cancel_tip_after()
-        self._tip_widget = widget
-        self._tip_text = text
-        self._tip_after_id = self.after(250, self._show_tip_now)
-
-    def _show_tip_now(self):
-        self._tip_after_id = None
-        w = self._tip_widget
-        if w is None:
-            return
-        try:
-            if not w.winfo_exists():
-                return
-        except Exception:  # noqa: BLE001
-            return
-        try:
-            x = w.winfo_rootx() + 10
-            y = w.winfo_rooty() + w.winfo_height() + 6
-        except Exception:  # noqa: BLE001
-            return
-
-        if self._tip is None:
-            self._tip = ctk.CTkToplevel(self)
-            self._tip.wm_overrideredirect(True)
-            self._tip.configure(fg_color=Color.LOG_BG)
-            self._tip_label = ctk.CTkLabel(
-                self._tip, text=self._tip_text, font=Font.TINY,
-                text_color=Color.TEXT_PRIMARY, fg_color=Color.LOG_BG)
-            self._tip_label.pack(padx=8, pady=3)
-
-        try:
-            self._tip_label.configure(text=self._tip_text)
-            self._tip.geometry(f"+{x}+{y}")
-            self._tip.deiconify()
-            self._tip_visible = True
-        except Exception:  # noqa: BLE001, S110
-            pass
-
-    def _schedule_hide_tip(self):
-        self._cancel_tip_after()
-        self._tip_after_id = self.after(120, self._hide_tip_now)
-
-    def _hide_tip_now(self):
-        self._tip_after_id = None
-        if self._tip is not None:
-            try:
-                self._tip.withdraw()
-            except Exception:  # noqa: BLE001, S110
-                pass
-        self._tip_visible = False
-
-    def _cancel_tip_after(self):
-        if self._tip_after_id is not None:
-            try:
-                self.after_cancel(self._tip_after_id)
-            except Exception:  # noqa: BLE001, S110
-                pass
-            self._tip_after_id = None
-
-    def _on_parent_configure(self, _event=None):
-        if self._tip_visible:
-            self._hide_tip_now()
-
-    def _on_parent_destroy(self, _event=None):
-        self._cancel_tip_after()
-        if self._tip is not None:
-            try:
-                self._tip.destroy()
-            except Exception:  # noqa: BLE001, S110
-                pass
-            self._tip = None
 
     # ------------------------------------------------------------------
     # 主区

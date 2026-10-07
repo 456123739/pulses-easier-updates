@@ -52,6 +52,14 @@ class Color:
     # 透明
     TRANSPARENT    = "transparent"
 
+    # ---- 液态玻璃（glass.py 用；都是"叠在底色上"的调色基准）----
+    GLASS_BG_TOP     = "#26262B"   # 渐变底（上）
+    GLASS_BG_BOTTOM  = "#161619"   # 渐变底（下）
+    GLASS_SURFACE    = "#2A2A2F"   # 玻璃面板基准色
+    GLASS_HIGHLIGHT  = "#3A3A42"   # 顶部受光边
+    GLASS_SHADOW     = "#101012"   # 卡片投影（Tk 只能画描边模拟）
+    GLASS_ACCENT_EDGE = "#4EC9B0"  # 强调描边（选中/激活）
+
 
 # ----------------------------------------------------------------------
 # 字体
@@ -119,6 +127,16 @@ class Anim:
     SLIDER_MS   = 200   # 策略色块滑动
     TOGGLE_MS   = 150   # 勾选条目渐变
     DROP_MS     = 100
+    # ---- 观感增强（v1.0 美化） ----
+    WINDOW_MS   = 260   # 窗口淡入 / 淡出
+    DIALOG_MS   = 220   # 弹窗淡入 + 上浮
+    RISE_PX     = 14    # 上浮距离
+    SPLASH_MS   = 620   # 启动页 logo 渐显
+    PROGRESS_MS = 420   # 进度条缓动收敛
+    SCROLL_MS   = 180   # 滚动惯性
+    ROW_MS      = 160   # 行悬停
+    PULSE_MS    = 520   # 呼吸高亮
+    TIP_MS      = 130   # 悬停提示出现（上浮 + 渐显）
 
 # ----------------------------------------------------------------------
 # Markdown 渲染用 CSS

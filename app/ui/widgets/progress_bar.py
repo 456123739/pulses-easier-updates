@@ -40,7 +40,7 @@ class SmoothProgressBar(ctk.CTkFrame):
         # 自绘 Canvas：宽度 1px 占位，实际宽度由 <Configure> 事件同步
         self._canvas = tk.Canvas(
             self, height=self._TOTAL_H, width=1,
-            bg=Color.WORKSPACE_BG, highlightthickness=0, bd=0)
+            bg=Color.GLASS_BG_BOTTOM, highlightthickness=0, bd=0)
         self._canvas.pack(fill="x", expand=True)
 
         self._canvas.bind("<Configure>", self._on_canvas_resize)
@@ -120,20 +120,23 @@ class SmoothProgressBar(ctk.CTkFrame):
         self._animate_value(self._value, value)
 
     def _animate_value(self, start: float, end: float,
-                       duration_ms: int = 200):
-        steps = max(1, duration_ms // Anim.FRAME_MS)
+                       duration_ms: int = Anim.PROGRESS_MS):
+        """
+        缓动收敛：快→慢的 ease-out，比原来线性插值顺眼得多。
+        动画不承载逻辑（桩环境里 motion 会直接跳到终态）。
+        """
+        try:
+            from ..motion import animate as _animate
+        except Exception:  # noqa: BLE001
+            self._value = end
+            self._redraw()
+            return
 
-        def _step(i: int):
-            t = i / steps
+        def _frame(t: float):
             self._value = start + (end - start) * t
             self._redraw()
-            if i < steps:
-                try:
-                    self.after(Anim.FRAME_MS, _step, i + 1)
-                except Exception:  # noqa: BLE001
-                    return
 
-        _step(0)
+        _animate(self, duration_ms, _frame)
 
     def set_file_progress(self, ratio: float | None):
         """文件内进度 0~1；None 隐藏上层"""

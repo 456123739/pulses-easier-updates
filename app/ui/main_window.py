@@ -67,9 +67,19 @@ class MainWindow(ctk.CTk):
         self.sidebar.grid(row=0, column=0, sticky="nsw")
 
     def _build_page_host(self):
-        self.page_host = ctk.CTkFrame(self, fg_color=Color.WORKSPACE_BG,
+        self.page_host = ctk.CTkFrame(self, fg_color=Color.GLASS_BG_TOP,
                                       corner_radius=0)
         self.page_host.grid(row=0, column=1, columnspan=2, sticky="nsew")
+        # 渐变底：玻璃面板铺在它上面才有层次（Canvas 画竖线实现）
+        try:
+            from .glass import GradientBackdrop
+            self._backdrop = GradientBackdrop(
+                self.page_host, top=Color.GLASS_BG_TOP,
+                bottom=Color.GLASS_BG_BOTTOM)
+            self._backdrop.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+            self._backdrop.lower()
+        except Exception:  # noqa: BLE001
+            self._backdrop = None
 
         self.player_view = PlayerView(self.page_host, self.sidebar,
                                       self.app_state)
@@ -279,6 +289,22 @@ class MainWindow(ctk.CTk):
         except Exception:  # noqa: BLE001, S110
             pass
 
+        # 玻璃 + 入场动画：Win 上开真亚克力，其它平台静默降级
+        try:
+            from ..theme import Anim
+            from . import glass, motion
+            glass.apply_acrylic(self, tint=Color.WINDOW_BG)
+            self.attributes("-alpha", 0.0)
+            motion.fade_in(self, Anim.WINDOW_MS)
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+        # 整窗动效接线：所有按钮的悬停渐变 + 面板逐层淡入
+        try:
+            self.after(Anim.WINDOW_MS + 20, self._polish_once)
+        except Exception:  # noqa: BLE001, S110
+            pass
+
         try:
             n = getattr(self, "_boot_cleaned", 0)
             if n > 0:
@@ -333,6 +359,21 @@ class MainWindow(ctk.CTk):
         self.after(400, self._check_apply_recovery)
         self.after(500, self._check_resume)
         self.after(600, self._log_ignored_count)
+
+    def _polish_once(self):
+        """显示完成后给整棵控件树挂动效（只做一次）。"""
+        if getattr(self, "_polished", False):
+            return
+        self._polished = True
+        try:
+            from . import polish
+            stats = polish.install(self)
+            if stats.get("hover") or stats.get("fade"):
+                self.player_view.log.log(
+                    "info", f"界面动效已启用：{stats['hover']} 个控件悬停过渡、"
+                            f"{stats['fade']} 个面板淡入")
+        except Exception:  # noqa: BLE001, S110
+            pass
 
     def _check_database(self):
         """没配数据库时引导玩家选一个（首次运行 / 目录被删）。"""
@@ -695,6 +736,13 @@ class MainWindow(ctk.CTk):
         slide_pages(self.page_host, old, new, direction="left",
                     duration_ms=340,
                     on_done=_resume)
+
+        # 侧边栏的选项跟着"伸出来"（错开一条条滑入 + 渐显）
+        try:
+            from . import polish
+            polish.reveal(polish.sidebar_options(self.sidebar))
+        except Exception:  # noqa: BLE001, S110
+            pass
 
     @staticmethod
     def _find_markdown_editor(view):

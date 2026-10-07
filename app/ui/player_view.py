@@ -87,7 +87,7 @@ _PHASE_MANUAL = "manual"      # 等待用户手动补入失败文件
 
 class PlayerView(ctk.CTkFrame):
     def __init__(self, master, sidebar, app_state: AppState, **kwargs):
-        super().__init__(master, fg_color=Color.WORKSPACE_BG,
+        super().__init__(master, fg_color=Color.TRANSPARENT,
                          corner_radius=0, **kwargs)
         self.sidebar = sidebar
         self.app_state = app_state
@@ -176,7 +176,7 @@ class PlayerView(ctk.CTkFrame):
         self._build_right()
 
     def _build_left(self):
-        self.left = ctk.CTkFrame(self, fg_color=Color.WORKSPACE_BG,
+        self.left = ctk.CTkFrame(self, fg_color=Color.TRANSPARENT,
                                  corner_radius=0)
         self.left.grid(row=0, column=0, sticky="nsew",
                        padx=(Size.PAD_WORKSPACE, Size.GAP // 2),
@@ -228,7 +228,7 @@ class PlayerView(ctk.CTkFrame):
         self.main_btn.grid_remove()
 
     def _build_right(self):
-        self.right = ctk.CTkFrame(self, fg_color=Color.WORKSPACE_BG,
+        self.right = ctk.CTkFrame(self, fg_color=Color.TRANSPARENT,
                                   corner_radius=0)
         self.right.grid(row=0, column=1, sticky="nsew",
                         padx=(Size.GAP // 2, Size.PAD_WORKSPACE),
@@ -243,7 +243,7 @@ class PlayerView(ctk.CTkFrame):
 
 
         self.placeholder = ctk.CTkFrame(
-            self.right, fg_color=Color.CARD_BG,
+            self.right, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
             corner_radius=Size.RADIUS_CARD)
         self.placeholder.grid(row=0, column=0, sticky="nsew")
         self._freed_cache_bytes = 0
@@ -2253,7 +2253,8 @@ class PlayerView(ctk.CTkFrame):
 
     def _on_apply_done(self, report: dict, verify_failed: list):
         self.progress.set(1.0, animate=True)
-        # 先记下"这次是不是放弃补齐"：放弃的更新**不算完成**，包不能清
+        # 先记下"这次是不是放弃补齐"：放弃的更新**不算完成**，
+        # 包不能清（玩家还要靠它补齐缺的文件）
         gave_up = bool(self._give_up)
 
         problems = len(report["failed"]) + len(verify_failed)
@@ -2353,8 +2354,10 @@ class PlayerView(ctk.CTkFrame):
         tail = (f"，已释放下载缓存 {transfer.human_bytes(freed)}"
                 if freed else "")
 
-        # 更新完成 → 回到"请拖入更新包"：旧包已无意义，留着「开始更新」
-        # 只会让玩家又点一次（重复比对/重复搬运）
+        # 更新已经完成 → 直接回到"请拖入更新包"的状态：
+        # 旧的更新包已经没有意义了，把「开始更新」留在那里只会让玩家
+        # 又点一次（重复比对/重复搬运）。这里按"清空更新包"处理，
+        # 按钮会随 _refresh_ui_state 一起隐藏。
         cleared = False
         try:
             self._on_clear_pack_click()
@@ -2364,9 +2367,11 @@ class PlayerView(ctk.CTkFrame):
         self._phase = _PHASE_IDLE
         self._set_placeholder(
             "本次更新已全部应用 ✓\n请拖入下一个更新包（.zip / .eapack）")
-        self._set_hint(f"更新完成 ✓ 本次更新已全部应用{tail}"
-                       + ("　·　请拖入下一个更新包" if cleared else ""))
+        self._set_hint(
+            f"更新完成 ✓ 本次更新已全部应用{tail}"
+            + ("　·　请拖入下一个更新包" if cleared else ""))
         if not cleared:
+            # 兜底：至少别让按钮还能再点一次
             self._set_button_state(_BTN_DISABLED)
 
     def _set_placeholder(self, text: str):

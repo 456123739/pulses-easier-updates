@@ -40,28 +40,47 @@ _LEVEL_ICON = {
 }
 
 
-class _BaseDialog(ctk.CTkToplevel):
+class _BaseDialog(ctk.CTkFrame):
+    """
+    对话框基类：**窗内弹窗**（遮罩 + 居中卡片），不再是独立操作系统窗口。
+
+    这一层改掉之后，所有子类（定位向导等）自动变成窗内弹层；
+    子类原来往 self 上 grid 的代码一行都不用改 —— 因为 self 现在就是那张卡片。
+    """
+
     def __init__(self, parent, title: str, message: str,
                  level: str = "info",
                  width: int = 480, height: int = 240,
                  extra_checkbox: tuple[str, Callable[[bool], None]]
                  | None = None):
-        super().__init__(parent)
+        host = parent.winfo_toplevel() if parent is not None else None
+        super().__init__(host, fg_color=Color.GLASS_SURFACE,
+                         corner_radius=Size.RADIUS_CARD,
+                         border_width=1,
+                         border_color=Color.GLASS_HIGHLIGHT,
+                         width=width)
 
-        self.title(title)
-        self.geometry(f"{width}x{height}")
-        self.configure(fg_color=Color.WINDOW_BG)
-        self.transient(parent)
-        self.grab_set()
-        self.resizable(False, False)
+        self._host = host
+        self._dlg_w = width
+        self._dlg_h = height
+
+        # 遮罩：铺满整个窗口，吃掉点击（等效模态，但不真的抢焦点）
+        self._scrim = ctk.CTkFrame(host, fg_color="#0B0B0D", corner_radius=0)
+        try:
+            self._scrim.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+            for seq in ("<Button-1>", "<Button-2>", "<Button-3>",
+                        "<MouseWheel>"):
+                self._scrim.bind(seq, lambda _e: "break")
+        except Exception:  # noqa: BLE001
+            self._scrim = None
 
         try:
-            self.update_idletasks()
-            px = parent.winfo_rootx() + (parent.winfo_width() - width) // 2
-            py = parent.winfo_rooty() + (parent.winfo_height() - height) // 2
-            self.geometry(f"+{max(0, px)}+{max(0, py)}")
+            self.place(relx=0.5, rely=0.5, anchor="center")
+            self.lift()
         except Exception:  # noqa: BLE001, S110
             pass
+
+        self._enter_anim(parent, width, height)
 
         self._level = level
         self._on_close_cb: Callable[[], None] | None = None
@@ -74,18 +93,42 @@ class _BaseDialog(ctk.CTkToplevel):
         self._build_body(message)
         self._build_footer(extra_checkbox)
 
-        self.protocol("WM_DELETE_WINDOW", self._on_x_click)
-        self.bind("<Escape>", lambda e: self._on_x_click())
+        try:
+            self.bind_all("<Escape>", lambda _e: self._on_x_click())
+        except Exception:  # noqa: BLE001, S110
+            pass
         self.after(80, self._grab_focus)
+
+    def _enter_anim(self, parent, width: int, height: int):
+        """入场：卡片自下浮起 + 遮罩渐暗。"""
+        try:
+            from ...theme import Anim
+            from .. import motion
+            try:
+                h = max(1, self._host.winfo_height())
+            except Exception:  # noqa: BLE001
+                h = height
+            shift = (width / max(h, 1)) * 0 + Anim.RISE_PX / h
+
+            def _place(v: float):
+                try:
+                    self.place(relx=0.5, rely=v, anchor="center")
+                except Exception:  # noqa: BLE001, S110
+                    pass
+
+            motion.slide(self, lambda: 0.5 + shift, _place, 0.5,
+                         duration=Anim.DIALOG_MS)
+        except Exception:  # noqa: BLE001, S110
+            pass
 
     def _grab_focus(self):
         try:
-            self.focus_force()
+            self.focus_set()
         except Exception:  # noqa: BLE001, S110
             pass
 
     def _build_header(self, title: str):
-        header = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        header = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                               corner_radius=0, height=52)
         header.grid(row=0, column=0, sticky="ew")
         header.grid_propagate(False)
@@ -119,7 +162,7 @@ class _BaseDialog(ctk.CTkToplevel):
             .grid(row=0, column=3, sticky="e", padx=12)
 
     def _build_body(self, message: str):
-        body = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        body = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                             corner_radius=0)
         body.grid(row=1, column=0, sticky="nsew")
         body.grid_columnconfigure(0, weight=1)
@@ -138,7 +181,7 @@ class _BaseDialog(ctk.CTkToplevel):
         text_box.configure(state="disabled")
 
     def _build_footer(self, extra_checkbox):
-        self.footer = ctk.CTkFrame(self, fg_color=Color.CARD_BG,
+        self.footer = ctk.CTkFrame(self, fg_color=Color.GLASS_SURFACE, border_color=Color.GLASS_HIGHLIGHT, border_width=1,
                                    corner_radius=0, height=64)
         self.footer.grid(row=2, column=0, sticky="ew")
         self.footer.grid_propagate(False)
@@ -180,12 +223,14 @@ class _BaseDialog(ctk.CTkToplevel):
         self._safe_destroy()
 
     def _safe_destroy(self):
+        scrim = getattr(self, "_scrim", None)
         try:
-            self.grab_release()
+            self.destroy()
         except Exception:  # noqa: BLE001, S110
             pass
         try:
-            self.destroy()
+            if scrim is not None:
+                scrim.destroy()
         except Exception:  # noqa: BLE001, S110
             pass
 
@@ -344,8 +389,15 @@ class LocateDialog(_BaseDialog):
 # ----------------------------------------------------------------------
 def alert(parent, title: str, message: str,
           level: str = "info",
-          on_close: Callable[[], None] | None = None) -> AlertDialog:
-    return AlertDialog(parent, title, message, level, on_close=on_close)
+          on_close: Callable[[], None] | None = None):
+    """
+    提示框：**窗内弹窗**（整窗遮罩 + 居中卡片），不是新开一个操作系统窗口。
+
+    所有玩家面常见的提示 / 确认 / 输入都走 overlay.py 的窗内弹层，
+    不再有 `CTkToplevel` 弹窗。
+    """
+    from .overlay import alert as _alert
+    return _alert(parent, title, message, level=level, on_close=on_close)
 
 
 def confirm(parent, title: str, message: str,
@@ -355,10 +407,26 @@ def confirm(parent, title: str, message: str,
             danger: bool = False,
             on_result: Callable[[bool], None] | None = None,
             extra_checkbox: tuple[str, Callable[[bool], None]]
-            | None = None) -> ConfirmDialog:
-    return ConfirmDialog(parent, title, message,
-                         confirm_text=confirm_text,
-                         cancel_text=cancel_text,
-                         level=level, danger=danger,
-                         on_result=on_result,
-                         extra_checkbox=extra_checkbox)
+            | None = None):
+    """确认框：同样是**窗内弹窗**（Esc=取消，Enter=确定）。"""
+    from .overlay import confirm as _confirm
+    return _confirm(parent, title, message,
+                    confirm_text=confirm_text, cancel_text=cancel_text,
+                    level=level, danger=danger, on_result=on_result,
+                    extra_checkbox=extra_checkbox)
+
+
+def prompt(parent, title: str, message: str, *,
+           placeholder: str = "",
+           initial: str = "",
+           confirm_text: str = "确定",
+           cancel_text: str = "取消",
+           level: str = "info",
+           validate=None,
+           on_result: Callable[[bool, str], None] | None = None):
+    """输入框弹窗：**窗内弹窗**；校验不过就不关，错误显示在输入框下方。"""
+    from .overlay import prompt as _prompt
+    return _prompt(parent, title, message, placeholder=placeholder,
+                   initial=initial, confirm_text=confirm_text,
+                   cancel_text=cancel_text, level=level,
+                   validate=validate, on_result=on_result)
