@@ -806,8 +806,11 @@ async function basicSuite(fx: BasicFixture, work: string): Promise<void> {
   const rejectedCode = rejected && rejected.ok === false ? rejected.error.code : ''
   check(rejectedCode === 'IS_UPDATE_PACK', '更新包被明确拒绝', rejectedCode)
   // 第一步只选范围；策略、输出位置必须在提交范围后的第二步出现。
-  const configToggle = await waitFor(() =>
-    scopeRow('config')?.querySelector<HTMLButtonElement>('button[role="checkbox"]'), 10000)
+  need(await waitText(new RegExp(`导出包：${escapeRe(baseName(fx.zip))}`)), '导出包来源已显示')
+  const configToggle = await waitFor(() => {
+    const button = scopeRow('config')?.querySelector<HTMLButtonElement>('button[role="checkbox"]')
+    return button && !button.disabled ? button : null
+  }, 10000)
   need(configToggle?.getAttribute('aria-checked') === 'true', 'config 初始在导出范围')
   configToggle?.click()
   need(!!(await waitFor(() => scopeRow('config')?.querySelector('[role="checkbox"]')
