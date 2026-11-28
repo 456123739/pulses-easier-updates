@@ -180,6 +180,9 @@ export default function PlayerView() {
         <MainButton
           onScanToggle={() => setShowTree((v) => !v)}
           beforeConfirm={() => strategyCommit.current()}
+          onUpdateStarted={() => {
+            if (useApp.getState().state?.flow?.changelog) openSheet('changelog')
+          }}
         />
       </section>
 
