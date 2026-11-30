@@ -364,6 +364,23 @@ class WebFlowCase(unittest.TestCase):
         self.assertFalse(bad["ok"])
         self.assertIn(bad["error"]["code"], ("ERROR", "INTERNAL"))
 
+    def test_strategy_commit_rejected_while_worker_is_still_alive(self):
+        self._scan()
+        live = self.ctl.flow._thread
+        self.assertIsNotNone(live)
+        # 模拟 phase 已回 idle、但上一轮 worker 仍存活的可疑收尾窗口。
+        class Alive:
+            def is_alive(self) -> bool:
+                return True
+        self.ctl.flow._thread = Alive()
+        self.ctl.flow.phase = "idle"
+        try:
+            res = self.api.invoke("update.strategies.set",
+                                  {"values": {"config": "完全匹配"}})
+            self.assertFalse(res["ok"])
+        finally:
+            self.ctl.flow._thread = live
+
     def test_unchecked_folder_is_skipped(self):
         self._scan()
         self.api.invoke("update.strategy.set",

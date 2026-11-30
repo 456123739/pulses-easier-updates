@@ -193,6 +193,8 @@ export interface DevSnapshot {
   files: number;
   strategies: DevStrategy[];
   changelog: string;
+  /** 当前日志所属来源；用于拒绝跨来源的延迟保存 */
+  sourceKey?: string;
   options: Record<string, boolean>;
   outPath: string;
   error: string | null;

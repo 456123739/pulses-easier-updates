@@ -21,7 +21,6 @@ import shutil
 import tempfile
 import threading
 import time
-import zipfile
 from pathlib import Path
 
 from ..config import (Strategy, default_strategy_for_dir,
@@ -290,7 +289,9 @@ class Flow:
     def set_strategies(self, values: dict[str, str],
                        checked: dict[str, bool] | None = None) -> dict:
         """玩家端批量确认策略：所有选择一次写入，只重算一次快照。"""
-        if self.busy():
+        # phase 可能已回 idle，但上一轮 worker 还在收尾。此时改勾选会让
+        # 旧 worker 继续按旧计划执行，必须和清空/切换整合包一样拦住。
+        if self._transition_busy():
             raise FlowError("正在处理中，暂时不能修改更新策略")
         with self._lock:
             for name, value in (values or {}).items():
@@ -511,6 +512,17 @@ class Flow:
                 recommended = eapack_mod.read_recommended_strategies(zpath) or {}
             except Exception:                               # noqa: BLE001
                 recommended = {}
+            # 未签名包不能拿 ea_hashes 当可信事实；已签名包才允许走
+            # “只读本地子集”的快速路径，签名失败/缺失均退回实际文件比较。
+            trusted_hashes = self.update_info.get("signature") == "ok"
+            pack_files: set[str] = set()
+            try:
+                for p in content_root.rglob("*"):
+                    if p.is_file():
+                        pack_files.add(p.relative_to(content_root).as_posix())
+            except OSError:
+                pack_files = set()
+            partial_tops = recorded.get("partial_tops") or []
             for top in folders:
                 value = (self.strategies.get(top)
                          or recommended.get(top)
@@ -528,7 +540,10 @@ class Flow:
                         folder_hashes=folders, saves_worlds=saves_worlds,
                         whitelist=whitelist, compare_root=content_root,
                         pack_tops=set(zip_tops),
+                        pack_files=pack_files,
+                        partial_tops=partial_tops,
                         folder_full_tops=full_tops,
+                        folder_hash_trusted=trusted_hashes,
                         threads=max(1, min(64, threads)), progress=_prog)
                 except Exception as exc:                     # noqa: BLE001
                     self.bus.log(f"清单比对失败，改用逐文件比对：{exc}", "WARNING")
@@ -538,6 +553,7 @@ class Flow:
                     root, content_root, whitelist=whitelist,
                     folder_hashes=folders, saves_worlds=saves_worlds,
                     folder_full_tops=full_tops,
+                    folder_hash_trusted=trusted_hashes,
                     threads=max(1, min(64, threads)), progress=_prog)
                 # 兜底比对只看磁盘上解压出来的内容，index 声明的文件它不知道；
                 # 这里把"包内没有、只在 index 里"的文件补进去（不判删除）。

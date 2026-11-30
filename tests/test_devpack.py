@@ -404,7 +404,8 @@ class TestRecordedHashes(_Base):
                                 folder_hashes={"kubejs": recorded})
         self.assertEqual(d.modified, [])
         d2 = diff_packs_parallel(old, new, whitelist=["mods"],
-                                 folder_hashes={"kubejs": "f" * 64})
+                                 folder_hashes={"kubejs": "f" * 64},
+                                 folder_full_tops=set())
         self.assertEqual(len(d2.modified), 1)
 
     def test_pcl_version_metadata_is_ignored_by_diff(self):
@@ -481,6 +482,81 @@ class TestRecordedHashes(_Base):
         self.assertEqual(result.modified, [])
         self.assertEqual({p.name for p in hash_calls}, {"a.js", "b.js"})
         self.assertTrue(all(str(p).startswith(str(old)) for p in hash_calls))
+
+    def test_subset_hash_matches_case_insensitive_package_names(self):
+        """Windows 的同名文件仅大小写不同，不得退回旧逻辑误报。"""
+        from app.core import differ
+        old = self.tmp / "old-case"
+        new = self.tmp / "new-case"
+        _write(new / "kubejs" / "Same.js", "same")
+        _write(old / "kubejs" / "same.js", "same")
+        recorded = differ.folder_hash(new / "kubejs", content=True)
+        # 在 Linux 上显式模拟 Windows 的路径归一化，验证不再退回整目录比对。
+        with mock.patch.object(differ, "_rel_key",
+                               side_effect=lambda rel: str(rel).replace("\\", "/").casefold()):
+            for fast in (
+                differ.diff_from_manifest(
+                    old, {}, compare_root=new, pack_tops={"kubejs"},
+                    whitelist=["mods"], folder_hashes={"kubejs": recorded},
+                    folder_full_tops=set()),
+                differ.diff_packs_parallel(
+                    old, new, whitelist=["mods"],
+                    folder_hashes={"kubejs": recorded}, folder_full_tops=set()),
+            ):
+                self.assertIsNotNone(fast)
+                self.assertEqual(fast.modified, [])
+
+    def test_missing_package_file_in_manifest_is_recovered_from_tree(self):
+        """清单只覆盖一部分包内文件时，不能把未覆盖文件判成删除。"""
+        from app.core.differ import diff_from_manifest
+        old = self.tmp / "old-coverage"
+        new = self.tmp / "new-coverage"
+        _write(old / "mods" / "a.jar", "A")
+        _write(new / "mods" / "a.jar", "A")
+        _write(new / "mods" / "b.jar", "B")
+        result = diff_from_manifest(
+            old, {"mods/a.jar": {"algo": "sha1", "value": "x" * 40}},
+            compare_root=new, whitelist=["mods"], pack_tops={"mods"},
+            pack_files={"mods/a.jar", "mods/b.jar"})
+        self.assertIsNotNone(result)
+        self.assertEqual(result.deleted, [], "不能把清单未覆盖的文件判成删除")
+        self.assertEqual([c.rel_path.as_posix() for c in result.added],
+                         ["mods/b.jar"], "实际包内文件应作为新增处理")
+
+    def test_stale_folder_record_cannot_hide_package_file_changes(self):
+        """陈旧/残缺目录摘要不能替代内容比对，更不能静默漏更新。"""
+        from app.core import differ
+        old = self.tmp / "old-stale"
+        new = self.tmp / "new-stale"
+        for rel, text in (("a.js", "OLD"), ("b.js", "BBB")):
+            _write(old / "kubejs" / rel, text)
+        _write(new / "kubejs" / "a.js", "NEW")
+        # 构造一种可证实的坏摘要：a.js 已变，但 recorded 被写成 a.js 旧内容。
+        original_hash = differ._hash_file
+        with mock.patch.object(differ, "_hash_file", side_effect=lambda p, algo:
+                               original_hash(old / "kubejs" / p.name, algo)):
+            recorded = differ.folder_hash(new / "kubejs")
+        kwargs = dict(whitelist=["mods"], folder_hashes={"kubejs": recorded},
+                      folder_full_tops=set(), folder_hash_trusted=False)
+        fast = differ.diff_from_manifest(
+            old, {}, compare_root=new, pack_tops={"kubejs"}, **kwargs)
+        slow = differ.diff_packs_parallel(old, new, **kwargs)
+        self.assertIsNotNone(fast)
+        self.assertEqual(len(fast.modified), 1)
+        self.assertEqual(len(slow.modified), 1)
+
+    def test_large_unrecorded_directory_still_compares_content(self):
+        """没有可信摘要时，大目录也不能把同大小不同内容漏成一致。"""
+        from app.core import differ
+        old = self.tmp / "old-large"
+        new = self.tmp / "new-large"
+        _write(old / "kubejs" / "a.js", "OLD")
+        _write(new / "kubejs" / "a.js", "NEW")
+        with mock.patch.object(differ, "_FOLDER_DEEP_MAX_BYTES", 0):
+            diff = differ.diff_packs_parallel(
+                old, new, whitelist=["mods"], folder_full_tops=set())
+        self.assertEqual([c.rel_path.as_posix() for c in diff.modified],
+                         ["kubejs"])
 
     def test_subset_hash_detects_changed_and_missing_package_files(self):
         from app.core import differ

@@ -69,6 +69,8 @@ export default function MarkdownEditorSheet() {
   const close = useUi((s) => s.closeSheet)
   const connected = useApp((s) => s.connected)
   const stored = useApp((s) => s.state?.dev?.changelog ?? '')
+  const sourceKey = useApp((s) => s.state?.dev?.sourceKey ?? '')
+  const pushToast = useApp((s) => s.pushToast)
 
   const patchState = useApp((s) => s.patchState)
   const [view, setView] = useState<'edit' | 'preview' | 'source'>('edit')
@@ -83,6 +85,7 @@ export default function MarkdownEditorSheet() {
   const saved = useRef('')
   const timer = useRef<number | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
+  const openedSource = useRef('')
 
   const clearTimer = () => {
     if (timer.current !== null) window.clearTimeout(timer.current)
@@ -95,7 +98,9 @@ export default function MarkdownEditorSheet() {
       if (saved.current === value) return
       if (!useApp.getState().connected) throw new Error('未连接后端，请连接后重试保存')
       setSaveStatus('saving')
-      const snap = await invoke<DevSnapshot>('dev.changelog.set', { text: value })
+      const snap = await invoke<DevSnapshot>('dev.changelog.set', {
+        text: value, source: openedSource.current,
+      })
       saved.current = snap.changelog
       patchState({ dev: snap })
       setSaveError('')
@@ -105,6 +110,7 @@ export default function MarkdownEditorSheet() {
     return write.catch((err: unknown) => {
       setSaveStatus('error')
       setSaveError(err instanceof Error ? err.message : '保存失败，请重试')
+      if ((err as { code?: string })?.code === 'STALE_SOURCE') close()
       throw err
     })
   }
@@ -140,6 +146,7 @@ export default function MarkdownEditorSheet() {
     }
     if (!editor || editor.isDestroyed || loaded.current) return
     loaded.current = true
+    openedSource.current = sourceKey
     draft.current = stored
     saved.current = stored
     setText(stored)
@@ -150,6 +157,19 @@ export default function MarkdownEditorSheet() {
   }, [open, editor, stored])
 
   useEffect(() => () => clearTimer(), [])
+
+  // 来源切换时，编辑器里的旧草稿绝不能延迟写入新来源。
+  useEffect(() => {
+    if (!open || !loaded.current || !openedSource.current
+        || sourceKey === openedSource.current) return
+    clearTimer()
+    loaded.current = false
+    draft.current = ''
+    saved.current = ''
+    setText('')
+    close()
+    pushToast('来源已切换，旧更新日志草稿未保存', 'warn')
+  }, [open, sourceKey, close, pushToast])
 
   useEffect(() => {
     editor?.setEditable(!closing, false)
