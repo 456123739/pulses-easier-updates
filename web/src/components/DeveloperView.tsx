@@ -145,7 +145,7 @@ export default function DeveloperView() {
   }, [peek])
 
   const setSub = async (path: string, checked?: boolean, strategy?: string) => {
-    if (!connected || subBusy || pendingRef.current) return
+    if (!connected || subBusy || scopeBusy || specialBusy || pendingRef.current) return
     setSubBusy(true)
     setSubPending(path)
     try {
@@ -160,7 +160,7 @@ export default function DeveloperView() {
   }
 
   const setSubAll = async (folder: string, checked: boolean) => {
-    if (!connected || subBusy || pendingRef.current) return
+    if (!connected || subBusy || scopeBusy || specialBusy || pendingRef.current) return
     setSubBusy(true)
     setSubPending(`all:${folder}`)
     try {
@@ -235,7 +235,7 @@ export default function DeveloperView() {
 
   // 特殊导出内容：勾一个就重扫一次（后端 dev.rule.set），扫描期间禁用这一行
   const setSpecial = async (key: string, value: boolean) => {
-    if (!connected || specialBusy || pendingRef.current) return
+    if (!connected || specialBusy || subBusy || scopeBusy || pendingRef.current) return
     setSpecialBusy(key)
     try {
       const snap = await invoke<DevSnapshot>('dev.rule.set', { key, value })
@@ -248,7 +248,7 @@ export default function DeveloperView() {
   }
 
   const setOption = async (key: string, value: boolean) => {
-    if (!connected || !beginPending(`option:${key}`, '正在保存导出选项…')) return
+    if (!connected || isSaving || !beginPending(`option:${key}`, '正在保存导出选项…')) return
     try {
       await invoke('dev.option.set', { key, value })
     } catch (err) {
@@ -259,7 +259,7 @@ export default function DeveloperView() {
   }
 
   const setStrategy = async (name: string, value: string) => {
-    if (!connected || !beginPending(`strategy:${name}`, '正在保存更新策略…')) return
+    if (!connected || isSaving || !beginPending(`strategy:${name}`, '正在保存更新策略…')) return
     try {
       await invoke('dev.strategy.set', { name, value })
     } catch (err) {
@@ -270,7 +270,7 @@ export default function DeveloperView() {
   }
 
   const toggleExcluded = async (row: DevStrategy) => {
-    if (!connected || !beginPending(`exclude:${row.name}`, '正在更新导出范围…')) return
+    if (!connected || isSaving || !beginPending(`exclude:${row.name}`, '正在更新导出范围…')) return
     try {
       await invoke('dev.strategy.set', { name: row.name, excluded: !row.excluded })
     } catch (err) {
@@ -281,7 +281,7 @@ export default function DeveloperView() {
   }
 
   const clearSource = async () => {
-    if (!connected) return
+    if (!connected || isSaving) return
     if (!window.confirm('清空当前整合包和导出设置？')) return
     if (!beginPending('clear', '正在清空当前导出…')) return
     try {
@@ -303,7 +303,7 @@ export default function DeveloperView() {
   }
 
   const applyScope = async () => {
-    if (!connected || !scope.size || scopeBusy || pendingRef.current) return
+    if (!connected || !scope.size || scopeBusy || specialBusy || subBusy || pendingRef.current) return
     setScopeBusy(true)
     try {
       await invoke('dev.scope.set', { included: [...scope] })
@@ -346,7 +346,7 @@ export default function DeveloperView() {
   }
 
   const build = async () => {
-    if (!connected || !rootPath) return
+    if (!connected || !rootPath || isSaving) return
     if (!beginPending('build', '正在启动制作…')) return
     const dir = rootPath.replace(/[\\/][^\\/]+$/, '')
     const out = outPath || `${dir}/${outName || 'update.eapack'}`
@@ -373,6 +373,7 @@ export default function DeveloperView() {
     || (specialBusy ? '正在保存特殊导出选项…' : '')
     || (subBusy ? '正在保存子项…' : '')
     || (scopeBusy ? '正在保存导出范围…' : '')
+  const isSaving = Boolean(pendingOp || specialBusy || subBusy || scopeBusy)
 
   // 更新日志按钮上的摘要：第一行有效内容 + 字数
   const changelogText = (dev?.changelog ?? '').trim()
@@ -518,7 +519,7 @@ export default function DeveloperView() {
                 <button
                   className={`btn btn-ghost ${styles.clearBtn}`}
                   onClick={() => void clearSource()}
-                  disabled={exporting || Boolean(pendingOp)}
+                  disabled={exporting || isSaving}
                 >
                   {pendingOp?.key === 'clear' ? '清空中…' : '清空'}
                 </button>
@@ -553,7 +554,7 @@ export default function DeveloperView() {
                       aria-checked={selected}
                       aria-label={`导出 ${row.name}`}
                       className={styles.scopeToggle}
-                      disabled={!connected || exporting || loading || scopeBusy || Boolean(pendingOp)}
+                      disabled={!connected || exporting || loading || scopeBusy || isSaving}
                       onClick={() => stage === 'scope' ? toggleScope(row.name) : void toggleExcluded(row)}
                     >
                       <span className={styles.checkBox} data-on={selected}>
@@ -591,7 +592,7 @@ export default function DeveloperView() {
                             data-on={row.current === s}
                             data-pending={pendingOp?.key === `strategy:${row.name}` || undefined}
                             aria-busy={pendingOp?.key === `strategy:${row.name}` || undefined}
-                            disabled={row.excluded || !connected || Boolean(pendingOp)}
+                            disabled={row.excluded || !connected || isSaving}
                             onClick={() => void setStrategy(row.name, s)}
                           >
                             {s}
@@ -674,7 +675,7 @@ export default function DeveloperView() {
                   className="btn btn-primary btn-lg"
                   style={{ marginLeft: 'auto' }}
                   onClick={() => void build()}
-                  disabled={!rootPath || exporting || loading || Boolean(pendingOp)}
+                  disabled={!rootPath || exporting || loading || isSaving}
                 >
                   {exporting ? '制作中…' : pendingOp?.key === 'build' ? '正在启动…' : '开始制作更新包'}
                 </button>
@@ -734,7 +735,7 @@ export default function DeveloperView() {
                   onPointerEnter={(e) => hoverPeek(item.key, e.currentTarget)}
                   onPointerLeave={leavePeek}
                   onClick={() => void setSpecial(item.key, !item.checked)}
-                  disabled={!connected || exporting || Boolean(specialBusy) || Boolean(pendingOp)}
+                  disabled={!connected || exporting || isSaving}
                   data-pending={specialBusy === item.key || undefined}
                   aria-busy={specialBusy === item.key || undefined}
                 >
@@ -769,7 +770,7 @@ export default function DeveloperView() {
                   className={styles.opt}
                   data-on={on}
                   onClick={() => void setOption(o.id, !on)}
-                  disabled={!connected || Boolean(pendingOp)}
+                  disabled={!connected || isSaving}
                   data-pending={pendingOp?.key === `option:${o.id}` || undefined}
                   aria-busy={pendingOp?.key === `option:${o.id}` || undefined}
                 >
