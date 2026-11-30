@@ -53,6 +53,11 @@ check(
   await page.getByRole('button', { name: '开发者端整合包定位' }).isVisible(),
   '开发者定位入口可见',
 )
+check(await page.getByText('EAPK2 高压缩（beta）', { exact: true }).isVisible(),
+  '压缩选项名称明确为 EAPK2 高压缩')
+check(await page.getByText('压缩到最小体积', { exact: true }).count() === 0
+  && await page.getByText('Osmium 超级压缩（beta）', { exact: true }).count() === 0,
+  '旧的误导性压缩名称已移除')
 // 导出选项：默认前三项开着（后端默认值）
 const switchesOn = await page.locator('[class*="switch"][data-on="true"]').count()
 check(switchesOn >= 3, '导出选项默认启用三项', String(switchesOn))

@@ -27,7 +27,7 @@ await page.evaluate(() => {
           { name: 'options.txt', current: '完全匹配', excluded: false, isFile: true },
         ],
         changelog: '## 2.3.0\n\n- 新增 Create 与 Farmer\'s Delight\n- 修复启动器在 4K 下的模糊\n- 优化包体：移除了重复的库文件\n',
-        options: { include_hashes: true, tamper_proof: true, precompute_overrides: true, min_size: false },
+        options: { include_hashes: true, tamper_proof: true, precompute_overrides: true },
         outPath: '',
         error: null,
         progress: {},

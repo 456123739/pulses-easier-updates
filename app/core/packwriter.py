@@ -38,7 +38,7 @@ def resolve_export_options(opts: dict | None = None) -> dict:
     """
     把"导出选项"归一成写包参数（两条导出路径共用）。
 
-    - super_compress（beta）是**唯一**对外的格式开关：
+    - super_compress（beta / 界面名「EAPK2 高压缩」）是**唯一**对外的格式开关：
       开 = 新版 EAPK2 + 存档去外壳；关 = 旧版 zip（老客户端能读）。
       环境里没有 zstandard 时 super 也会自动退回 zip。
     - compact_container / world_transform 是 0.13.0 的旧键，仅作兼容保留；

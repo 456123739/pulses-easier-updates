@@ -65,7 +65,8 @@ DEFAULT_EXPORT_OPTIONS = {
     # 悄悄变成新格式）。现在只有 super_compress 决定容器与存档变换。
     "compact_container": False,
     "world_transform": False,
-    # Osmium 超级压缩（beta）：EAPK2 + 存档/JAR 变换（需要新版客户端），默认关
+    # EAPK2 高压缩（beta）：只改变容器与存档/JAR 变换（需要新版客户端），默认关。
+    # min_size 仅为旧配置兼容保留，Web/新界面不再暴露，也不参与新导出范围。
     "super_compress": False,
 }
 

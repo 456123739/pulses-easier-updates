@@ -146,8 +146,8 @@ def export_eapack(
     whitelist = get_whitelist()
 
     # `excluded_folders` is the explicit STEP 1 scope. It must be honored
-    # for every source mode; `min_size` only controls the optional automatic
-    # exclusions from older callers, never a user's explicit selection.
+    # for every source mode; the legacy `min_size` key is not a content switch
+    # in the new flow and must never override a user's explicit selection.
     #
     # The ZIP developer flow passes scope exclusions directly. Clearing them
     # when min_size is false leaked excluded local content into exports.
@@ -246,7 +246,7 @@ def export_eapack(
         _prog(step, total_steps, "写入更新包")
         _log("info", f"写入 {out_path.name}...")
         if excluded:
-            _log("info", f"最小体积模式：排除 {', '.join(sorted(excluded))}")
+            _log("info", f"按导出范围排除：{', '.join(sorted(excluded))}")
 
         tmp_path = out_path.with_name(out_path.name + ".part-eapack")
         try:
@@ -263,7 +263,7 @@ def export_eapack(
                             jar_transform=wopts["jar"],
                             log=_log)
         try:
-            # 4.1) index（最小体积模式下按 excluded 过滤 index 条目）
+            # 4.1) index（按导出范围的 excluded 过滤条目）
             if source_zip and source_zip.is_file():
                 index_bytes = _read_index_from_zip(source_zip, excluded, _log)
                 if index_bytes is None:
@@ -347,7 +347,7 @@ def export_eapack(
 
 def _filter_index(data: bytes, excluded: set[str],
                   log: Callable[[str, str], None]) -> bytes | None:
-    """最小体积模式：从 index 里剔除 excluded 顶层目录下的条目。
+    """按导出范围：从 index 里剔除 excluded 顶层目录下的条目。
     返回 None 表示"不需要改动"。"""
     try:
         obj = json.loads(data.decode("utf-8"))
@@ -369,14 +369,14 @@ def _filter_index(data: bytes, excluded: set[str],
     if not dropped:
         return None
     obj["files"] = kept
-    log("info", f"最小体积：index 中剔除 {dropped} 个条目")
+    log("info", f"按导出范围：index 中剔除 {dropped} 个条目")
     return json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
 
 
 def _read_index_from_zip(source_zip: Path,
                          excluded: set[str] | None,
                          log: Callable[[str, str], None]) -> bytes | None:
-    """从源 ZIP 里取出 index（可按最小体积模式过滤）；失败返回 None。"""
+    """从源 ZIP 里取出 index（可按导出范围过滤）；失败返回 None。"""
     try:
         with zipfile.ZipFile(source_zip, "r") as src:
             index_name = None

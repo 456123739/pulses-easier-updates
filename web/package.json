@@ -10,7 +10,8 @@
     "test:ui": "node scripts/ui_test.mjs",
     "test:motion": "node scripts/motion_test.mjs",
     "test:e2e": "node scripts/e2e_ui.mjs",
-    "test:safe": "node --experimental-strip-types scripts/safe_triangle_test.mjs"
+    "test:safe": "node --experimental-strip-types scripts/safe_triangle_test.mjs",
+    "test:submenu": "node scripts/submenu_test.mjs"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.13.0",

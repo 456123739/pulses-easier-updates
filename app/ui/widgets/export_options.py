@@ -5,7 +5,7 @@ export_options.py — 导出选项面板
   - 自带文件结构校验数据
   - 防篡改
   - 预存 overrides 文件结构
-  - 最小体积（不导出被禁用条目，减小体积）
+  - EAPK2 高强度压缩（只管容器，不改变导出范围）
 
 对外接口：
   get_options() -> dict
@@ -25,11 +25,9 @@ _OPTION_LABELS = [
     ("tamper_proof", "完整性校验", "写入包内容的校验值，玩家端导入时能发现被改动/损坏"),
     ("precompute_overrides", "预存 overrides 文件结构",
      "提前算好目录与文件哈希，玩家端比对更快"),
-    ("min_size", "最小体积",
-     "不导出被禁用条目（含 index 里指向这些文件夹的条目），减小包体积"),
-    ("super_compress", "Osmium 超级压缩（beta）",
-     "锇密度引擎：EAPK2 + 存档/JAR 去外壳，包更小；需要新版客户端。"
-     "关闭时导出旧版 ZIP（旧客户端可读）"),
+    ("super_compress", "EAPK2 高压缩（beta）",
+     "改用 EAPK2 容器并压缩存档/JAR，只改变打包方式，不改变导出范围；"
+     "需要新版客户端。关闭时导出兼容旧版 ZIP"),
 ]
 
 

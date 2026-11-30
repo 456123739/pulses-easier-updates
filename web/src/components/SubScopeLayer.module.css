@@ -271,3 +271,8 @@
   opacity: 0.62;
   cursor: progress;
 }
+
+/* 浮层模式：不把下面的列表透出来；内联模式仍保持卡片表面 */
+.card:not([data-inline='true']) {
+  background: rgba(31, 32, 36, 0.98);
+}
