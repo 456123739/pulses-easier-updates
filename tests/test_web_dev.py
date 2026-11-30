@@ -98,6 +98,19 @@ class DevExportCase(unittest.TestCase):
                 self.assertEqual(self.api.invoke("app.state")["data"]["dev"]
                                  ["changelog"], text)
 
+    def test_changelog_from_old_source_cannot_write_new_source(self):
+        self.api.invoke("dev.pick", {"path": str(self.zip_path)})
+        first = self.api.invoke("dev.state")["data"]
+        old_source = first["sourceKey"]
+        self.assertTrue(old_source)
+        self.api.invoke("dev.clear")
+        self.api.invoke("dev.pick", {"path": str(self.zip_path)})
+        res = self.api.invoke("dev.changelog.set", {
+            "text": "旧来源的延迟草稿", "source": old_source})
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error"]["code"], "STALE_SOURCE")
+        self.assertEqual(self.api.invoke("dev.state")["data"]["changelog"], "")
+
     def test_changelog_save_is_rejected_while_exporting(self):
         self.api.invoke("dev.changelog.set", {"text": "saved"})
         self.bus.drain()

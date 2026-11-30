@@ -146,7 +146,7 @@ class Api:
             "dev.option.set": lambda p: self._controller.dev.set_option(
                 p.get("key", ""), bool(p.get("value"))),
             "dev.changelog.set": lambda p: self._controller.dev.set_changelog(
-                p.get("text", "")),
+                p.get("text", ""), p.get("source", "")),
             "dev.strategy.set": lambda p: self._controller.dev.set_strategy(
                 p.get("name", ""), p.get("value", ""), p.get("excluded")),
             "dev.sub.set": lambda p: self._controller.dev.set_sub(

@@ -93,6 +93,18 @@ class DevFlow:
             self.options = {k: True for k in EXPORT_KEYS}
         self.options["min_size"] = False
 
+    def _source_key(self) -> str:
+        """当前日志所属来源；用于拒绝跨来源的延迟保存。
+
+        同一路径重新导入也算新来源（清空/重新选择会递增 _open_seq），
+        否则旧请求仍可能把草稿写进刚重新加载的包。
+        """
+        if self.mode == "instance" and self.scan:
+            return f"instance:{self.scan.get('root') or ''}#{self._open_seq}"
+        if self.source_zip is not None:
+            return f"zip:{self.source_zip}#{self._open_seq}"
+        return ""
+
     # ------------------------------------------------------------------
     def busy(self) -> bool:
         return self.phase in ("loading", "exporting")
@@ -117,6 +129,7 @@ class DevFlow:
                 "source": ({"path": str(self.source_zip),
                             "name": self.source_zip.name}
                            if self.source_zip else None),
+                "sourceKey": self._source_key(),
                 "name": getattr(self.pack, "name", "") or "",
                 "version": self.version,
                 "files": len(self.merged),
@@ -208,6 +221,8 @@ class DevFlow:
         with self._lock:
             if seq is not None and seq != self._open_seq:
                 return                                   # 后来居上：这次结果作废
+            if seq is None:
+                self._open_seq += 1                      # 直接导入也算新来源
             self.mode = "zip"
             self.scan = None
             self.specials = []
@@ -504,6 +519,8 @@ class DevFlow:
         with self._lock:
             if seq is not None and seq != self._open_seq:
                 return                                   # 后来居上：这次结果作废
+            if seq is None:
+                self._open_seq += 1                      # 直接导入也算新来源
             self.mode = "instance"
             self.scan = scan
             self.specials = specials
@@ -633,9 +650,12 @@ class DevFlow:
         self.controller.push_state()
         return self.snapshot()
 
-    def set_changelog(self, text: str) -> dict:
+    def set_changelog(self, text: str, source: str = "") -> dict:
         if self.busy():
             raise DevError("上一步还没完成，稍等一下")
+        if source and source != self._source_key():
+            raise DevError("更新日志所属来源已变化，旧草稿未保存",
+                           code="STALE_SOURCE")
         with self._lock:
             self.changelog = str(text or "")
         self.controller.push_state()

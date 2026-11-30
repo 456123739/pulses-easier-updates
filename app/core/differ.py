@@ -153,7 +153,9 @@ def folders_differ(a: Path | None, b: Path | None) -> bool:
       1) 先用「相对路径 + 大小」排除明显差异（廉价，不读内容）；
       2) 相同再逐个文件比内容哈希（消除"同名同大小但内容不同"
          漏判，同时不受 mtime 影响）。
-    目录总体积超过 _FOLDER_DEEP_MAX_BYTES 时只做第 1 级。
+
+    不能用目录体积作为跳过内容比较的条件：大目录里同名同大小的
+    改动会因此被永久漏掉。这里宁可慢，也不把"无法确认"当成"相同"。
     """
     ea, ta = _folder_manifest(a)
     eb, tb = _folder_manifest(b)
@@ -161,8 +163,6 @@ def folders_differ(a: Path | None, b: Path | None) -> bool:
         return False
     if ea != eb:
         return True
-    if ta > _FOLDER_DEEP_MAX_BYTES or tb > _FOLDER_DEEP_MAX_BYTES:
-        return False
     return folder_hash(a, content=True) != folder_hash(b, content=True)
 
 
@@ -494,6 +494,7 @@ def diff_packs_parallel(
     folder_hashes: dict[str, str] | None = None,
     saves_worlds: dict[str, str] | None = None,
     folder_full_tops: set[str] | None = None,
+    folder_hash_trusted: bool = True,
 ) -> DiffResult:
     """
     folder_hashes：更新包 `ea_hashes.json` 里记录的**顶层文件夹内容哈希**
@@ -605,7 +606,8 @@ def diff_packs_parallel(
                 # 直接用包内文件名做子集摘要：不读包内文件，也不遍历
                 # 本地额外文件；包内没有差异就不必再逐文件比。
                 fast_same: bool | None = None
-                if (folder_full_tops is not None
+                if (folder_hash_trusted
+                        and folder_full_tops is not None
                         and name not in folder_full_tops
                         and old_dir is not None and new_dir is not None
                         and new_dir.is_dir()):
@@ -617,19 +619,21 @@ def diff_packs_parallel(
                             Change(Path(name), ChangeKind.MODIFIED,
                                    is_folder_level=True))
                 else:
-                    # 极少数情况：记录值算的是"新包侧"，直接和本地侧比
-                    same = bool(old_dir) and folder_hash(old_dir) == recorded
-                    if not same:
-                        # 老包/没有包内文件树时退回逐文件；正常新包已在上面
-                        # 用子集摘要判定，不再重复读包内每个文件。
-                        if (folder_full_tops is not None and old_dir is not None
-                                and new_dir is not None and new_dir.is_dir()):
-                            changed, extras = _folder_content_diff(old_dir, new_dir)
-                            if changed or (name in folder_full_tops and extras):
-                                result.modified.append(
-                                    Change(Path(name), ChangeKind.MODIFIED,
-                                           is_folder_level=True))
-                        else:
+                    # 未签名/不可信的记录不能直接拿整目录摘要当结论；
+                    # 有实际更新树时按包内文件内容复核。仅没有更新树时
+                    # 才退回旧的摘要比较（无法进一步确认）。
+                    if (folder_full_tops is not None
+                            and old_dir is not None and new_dir is not None
+                            and new_dir.is_dir()):
+                        changed, extras = _folder_content_diff(old_dir, new_dir)
+                        if changed or (folder_full_tops is not None
+                                       and name in folder_full_tops and extras):
+                            result.modified.append(
+                                Change(Path(name), ChangeKind.MODIFIED,
+                                       is_folder_level=True))
+                    else:
+                        same = bool(old_dir) and folder_hash(old_dir) == recorded
+                        if not same:
                             result.modified.append(
                                 Change(Path(name), ChangeKind.MODIFIED,
                                        is_folder_level=True))
@@ -736,9 +740,19 @@ def _folder_subset_matches(old_dir: Path | None,
     if not package_files:
         # 空目录也有确定的摘要；只比较空目录，不把本地额外文件算进来。
         return hashlib.sha256().hexdigest() == recorded
+    # 正常情况按包内相对路径直接访问，不遍历本地额外文件；只有
+    # Windows 大小写不同/直接访问失败时才建一次本地映射兜底。
+    local_files: dict[str, Path] | None = None
     digest = hashlib.sha256()
     for rel in sorted(package_files):
         local = Path(old_dir) / rel
+        if not local.is_file():
+            if local_files is None:
+                local_files = {_rel_key(key): value
+                               for key, value in _walk_rel_files(Path(old_dir)).items()}
+            local = local_files.get(_rel_key(rel))
+        if local is None:
+            return False
         try:
             if not local.is_file():
                 return False
@@ -806,6 +820,7 @@ def diff_from_manifest(
     threads: int = 16,
     progress: Callable[[int, int, str], None] | None = None,
     folder_full_tops: set[str] | None = None,
+    folder_hash_trusted: bool = True,
 ) -> DiffResult | None:
     """
     只用**更新包自带的哈希清单**比对，不必等解压完成。
@@ -857,7 +872,13 @@ def diff_from_manifest(
     partial = {str(t) for t in (partial_tops or set()) if t}
     partial |= {p.split("/", 1)[0] for p in wl if "/" in p}
     if partial & (tops | set(per_top)):
-        return None
+        # 有实际解压树且包内文件清单覆盖这个顶层时，实际文件可以补齐
+        # 清单缺失（混合 index + overrides 常见），不必退回会误删的旧路。
+        can_use_actual = bool(compare_root and pack_files)
+        if not can_use_actual or any(
+                not (Path(compare_root) / top).is_dir() for top in partial
+                if top in tops):
+            return None
 
     # 覆盖率校验：包里确实存在的白名单文件，清单必须都记了。
     # 少记一个 → 那个文件会被当成"新包没有"（误删）或"没变化"（漏更新）。
@@ -871,7 +892,10 @@ def diff_from_manifest(
                 continue
             if rel_s not in index_by_top.get(top, {}) and \
                     rel_s[len(top) + 1:] not in per_top.get(top, {}):
-                return None
+                # 实际解压树存在时，缺失的逐文件清单可由实际文件补齐；
+                # 没有实际树才必须退回，不能凭不完整清单判删除。
+                if not (compare_root and (Path(compare_root) / top).is_dir()):
+                    return None
     for top in tops:
         if top in wl_top or top in per_top:
             # 白名单目录，或者已经有逐文件清单 → 不需要 folder 哈希
@@ -926,7 +950,8 @@ def diff_from_manifest(
                 src_top = (Path(compare_root) / top
                            if compare_root is not None else None)
                 fast_same: bool | None = None
-                if (folder_full_tops is not None
+                if (folder_hash_trusted
+                        and folder_full_tops is not None
                         and top not in folder_full_tops
                         and src_top is not None and src_top.is_dir()):
                     fast_same = _folder_subset_matches(
@@ -937,17 +962,18 @@ def diff_from_manifest(
                             Change(Path(top), ChangeKind.MODIFIED,
                                    is_folder_level=True))
                 else:
-                    same = folder_hash(local_top) == recorded
-                    if not same:
-                        if (folder_full_tops is not None
-                                and src_top is not None and src_top.is_dir()):
-                            changed, extras = _folder_content_diff(
-                                local_top, src_top)
-                            if changed or (top in folder_full_tops and extras):
-                                result.modified.append(
-                                    Change(Path(top), ChangeKind.MODIFIED,
-                                           is_folder_level=True))
-                        else:
+                    # 未签名/不可信记录：有实际更新树时按包内文件复核。
+                    if (folder_full_tops is not None
+                            and src_top is not None and src_top.is_dir()):
+                        changed, extras = _folder_content_diff(local_top, src_top)
+                        if changed or (folder_full_tops is not None
+                                       and top in folder_full_tops and extras):
+                            result.modified.append(
+                                Change(Path(top), ChangeKind.MODIFIED,
+                                       is_folder_level=True))
+                    else:
+                        same = folder_hash(local_top) == recorded
+                        if not same:
                             result.modified.append(
                                 Change(Path(top), ChangeKind.MODIFIED,
                                        is_folder_level=True))
@@ -961,10 +987,14 @@ def diff_from_manifest(
         # 常见于只按 folder_hash 记录的 overrides），不能当成"包是空的"：
         # 退回该目录的 folder 级比对，且不判删除。
         folder_only = (not entries) and bool(f_hashes.get(top))
-        if folder_only and compare_root is not None and \
-                (Path(compare_root) / top).is_dir():
-            # 有解压出来的实际文件 → 逐文件比（不判删除），比"整目录替换"安全
-            src_top = Path(compare_root) / top
+        src_top = (Path(compare_root) / top
+                   if compare_root is not None else None)
+        use_actual = bool(src_top is not None and src_top.is_dir()
+                          and pack_files
+                          and any(str(rel).startswith(top + "/")
+                                  for rel in pack_files))
+        if use_actual:
+            # 实际更新包里有这个目录：以实际文件为准补齐清单遗漏。
             new_map = {rel: ("sha1", _hash_file(path, "sha1"))
                        for rel, path in _walk_rel_files(src_top).items()}
         else:
