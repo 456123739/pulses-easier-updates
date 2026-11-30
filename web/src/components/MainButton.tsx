@@ -24,11 +24,12 @@ export default function MainButton({ onScanToggle, beforeConfirm, onUpdateStarte
 
   const downloading = phase === 'download'
   const [aborting, setAborting] = useState(false)
+  const [acting, setActing] = useState('')
   // 点过"取消"后按钮要立刻变成"取消中…"，直到下载态结束（否则像没点上）
   useEffect(() => {
     if (!downloading) setAborting(false)
   }, [downloading])
-  const label = downloading
+  const label = acting || (downloading
     ? (aborting ? '停止中…' : '停止下载')
     : {
         disabled: '先定位整合包',
@@ -37,7 +38,7 @@ export default function MainButton({ onScanToggle, beforeConfirm, onUpdateStarte
         rescan: '重新比对',
         resume: '继续更新',
         busy: '处理中…',
-      }[btn]
+      }[btn])
 
   const variant = downloading
     ? 'cancel'
@@ -51,7 +52,7 @@ export default function MainButton({ onScanToggle, beforeConfirm, onUpdateStarte
 
   // 下载态的主按钮是「取消下载」，必须可点：以前 busy 把它一并禁用，
   // 玩家在下载中点它没有任何反应（abort 永远发不出去）。
-  const disabled = !downloading && (btn === 'disabled' || btn === 'busy')
+  const disabled = !downloading && (btn === 'disabled' || btn === 'busy' || Boolean(acting))
 
   const connected = useApp((s) => s.connected)
   const pushToast = useApp((s) => s.pushToast)
@@ -77,30 +78,47 @@ export default function MainButton({ onScanToggle, beforeConfirm, onUpdateStarte
         if (!ok) setAborting(false)
         return
       }
+      if (acting) return
       if (btn === 'ready' || btn === 'rescan') {
+        setActing('准备比对…')
         setHint('准备比对…')
-        await call('pack.scan')
+        try {
+          await call('pack.scan')
+        } finally {
+          setActing('')
+        }
         return
       }
       if (btn === 'resume') {
+        setActing('正在继续…')
         setHint('正在继续上次的更新…')
-        if (await call('update.resume')) onUpdateStarted?.()
+        try {
+          if (await call('update.resume')) onUpdateStarted?.()
+        } finally {
+          setActing('')
+        }
         return
       }
       if (btn === 'confirm') {
+        setActing('正在提交策略…')
         setHint('正在应用策略并写入…')
         try {
-          const committed = await (beforeConfirm?.() ?? true)
+          let committed = true
+          try {
+            committed = await (beforeConfirm?.() ?? true)
+          } catch (err) {
+            pushToast(err instanceof Error ? err.message : '策略提交失败', 'error')
+            setHint('策略保存失败，未开始写入', 'error')
+            return
+          }
           if (!committed) {
             setHint('策略保存失败，未开始写入', 'error')
             return
           }
-        } catch (err) {
-          pushToast(err instanceof Error ? err.message : '策略提交失败', 'error')
-          setHint('策略保存失败，未开始写入', 'error')
-          return
+          if (await call('update.apply')) onUpdateStarted?.()
+        } finally {
+          setActing('')
         }
-        if (await call('update.apply')) onUpdateStarted?.()
         return
       }
       return
@@ -137,10 +155,11 @@ export default function MainButton({ onScanToggle, beforeConfirm, onUpdateStarte
     <motion.button
       className={`${styles.btn} ${styles[variant]}`}
       disabled={disabled}
+      aria-busy={Boolean(acting) || downloading}
       onClick={onClick}
       whileTap={disabled ? undefined : { scale: 0.995 }}
     >
-      <span className={styles.label}>{label}</span>
+      <span className={styles.label} aria-live="polite">{label}</span>
       {variant === 'primary' && <span className={styles.sheen} aria-hidden />}
     </motion.button>
   )

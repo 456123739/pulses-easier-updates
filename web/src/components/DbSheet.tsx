@@ -11,6 +11,7 @@ export default function DbSheet() {
   const connected = useApp((s) => s.connected)
   const pushToast = useApp((s) => s.pushToast)
   const [path, setPath] = useState('')
+  const [choosing, setChoosing] = useState(false)
 
   useEffect(() => {
     if (!open || !connected) return
@@ -20,7 +21,8 @@ export default function DbSheet() {
   }, [open, connected])
 
   const choose = async () => {
-    if (!connected) return
+    if (!connected || choosing) return
+    setChoosing(true)
     try {
       const dir = await pickPath('folder', '')
       if (!dir) return
@@ -29,7 +31,9 @@ export default function DbSheet() {
       setPath(res?.path ?? target)
       pushToast('数据库位置已更新', 'info')
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : '设置失败', 'error')
+      pushToast(err instanceof Error ? err.message : '设置失败，请重试', 'error')
+    } finally {
+      setChoosing(false)
     }
   }
 
@@ -60,8 +64,8 @@ export default function DbSheet() {
           {path || '尚未设置（将使用默认位置）'}
         </div>
         <div>
-          <button className="btn" onClick={() => void choose()}>
-            选择位置…
+          <button className="btn" disabled={choosing} onClick={() => void choose()}>
+            {choosing ? '正在设置…' : '选择位置…'}
           </button>
         </div>
         <div className="t-small">

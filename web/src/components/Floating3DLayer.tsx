@@ -11,6 +11,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import type { RectLike } from '@/lib/safeTriangle'
 import styles from './Floating3DLayer.module.css'
 
 type Props = {
@@ -25,9 +26,11 @@ type Props = {
   /** 给自动测试/调试用的稳定标识（sub / peek） */
   kind?: string
   onPointerEnter?: () => void
-  onPointerLeave?: () => void
+  onPointerLeave?: (event: React.PointerEvent) => void
   /** 拖拽开始/结束（调用方据此暂停"移开即收起"） */
   onDragChange?: (dragging: boolean) => void
+  /** 浮层可见矩形变化，供安全三角判定使用 */
+  onGeometry?: (rect: RectLike) => void
 }
 
 type Pos = { left: number; top: number; width: number }
@@ -75,6 +78,7 @@ export default function Floating3DLayer({
   onPointerEnter,
   onPointerLeave,
   onDragChange,
+  onGeometry,
 }: Props) {
   const reduce = useReducedMotion()
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -234,6 +238,36 @@ export default function Floating3DLayer({
     ro.observe(el)
     return () => ro.disconnect()
   }, [open])
+
+  // 安全三角需要的是“屏幕上实际可见”的浮层矩形，包含拖动后的位移。
+  useEffect(() => {
+    if (!open || !onGeometry) return
+    const host = hostRef.current
+    if (!host) return
+    let raf = 0
+    const report = () => {
+      const r = host.getBoundingClientRect()
+      onGeometry({
+        left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+        width: r.width, height: r.height,
+      })
+    }
+    const schedule = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(report)
+    }
+    report()
+    const ro = new ResizeObserver(schedule)
+    ro.observe(host)
+    window.addEventListener('resize', schedule)
+    window.addEventListener('scroll', schedule, true)
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+      window.removeEventListener('resize', schedule)
+      window.removeEventListener('scroll', schedule, true)
+    }
+  }, [open, pos, height, onGeometry])
 
   useEffect(() => {
     if (!open) return

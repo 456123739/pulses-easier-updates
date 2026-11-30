@@ -48,6 +48,7 @@ jobs:
           npm ci --no-audit --no-fund
           npx tsc --noEmit
           npm run build
+          npm run test:safe
 
       # 交付版本：测试失败必须挡住出包（以前是 continue-on-error，
       # 绿勾不代表测试通过，出现过"测试挂了照样发版"的情况）

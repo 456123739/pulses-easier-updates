@@ -7,12 +7,13 @@ export default function ToastHost() {
   const dismiss = useApp((s) => s.dismissToast)
 
   return (
-    <div className="toast-host">
+    <div className="toast-host" role="region" aria-label="通知" aria-live="polite">
       <AnimatePresence initial={false}>
         {toasts.map((t) => (
           <motion.div
             key={t.id}
             className={`toast ${t.level}`}
+            role="status"
             initial={{ opacity: 0, y: -8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.99 }}

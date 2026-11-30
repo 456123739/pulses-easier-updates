@@ -20,11 +20,13 @@ interface Props {
   onToggle?: (name: string) => void
   onStrategy?: (name: string, value: string) => void
   compact?: boolean
+  /** 正在提交勾选/策略时禁用交互，避免重复请求 */
+  busy?: boolean
   /** 把「提交草稿」交给父级，让底部唯一主按钮一次性提交+应用 */
   registerCommit?: (fn: () => Promise<boolean>) => void
 }
 
-export default function StrategyCard({ rows, onToggle, onStrategy, compact, registerCommit }: Props) {
+export default function StrategyCard({ rows, onToggle, onStrategy, compact, busy, registerCommit }: Props) {
   const all = usePlayer((s) => s.strategies)
   const toggleRow = usePlayer((s) => s.toggleRow)
   const data = rows ?? all
@@ -123,7 +125,7 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, regi
 
       <div className={`scroll ${styles.rows}`}>
         {enabled.map((r) => (
-          <Row key={r.name} row={r} onToggle={toggle} onStrategy={pick} current={draft[r.name]} />
+          <Row key={r.name} row={r} onToggle={toggle} onStrategy={pick} current={draft[r.name]} busy={busy} />
         ))}
 
         {unchanged.length > 0 && (
@@ -133,7 +135,7 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, regi
             onToggle={() => setShowUnchanged((v) => !v)}
           >
             {unchanged.map((r) => (
-              <Row key={r.name} row={r} onToggle={toggle} onStrategy={pick} current={draft[r.name]} dim />
+              <Row key={r.name} row={r} onToggle={toggle} onStrategy={pick} current={draft[r.name]} dim busy={busy} />
             ))}
           </Section>
         )}
@@ -145,7 +147,7 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, regi
             onToggle={() => setShowDisabled((v) => !v)}
           >
             {disabled.map((r) => (
-              <Row key={r.name} row={r} onToggle={toggle} onStrategy={undefined} dim />
+              <Row key={r.name} row={r} onToggle={toggle} onStrategy={undefined} dim busy={busy} />
             ))}
           </Section>
         )}
@@ -244,12 +246,14 @@ function Row({
   onStrategy,
   current,
   dim,
+  busy,
 }: {
   row: StrategyRow
   onToggle: (name: string) => void
   onStrategy?: (name: string, value: string) => void
   current?: string
   dim?: boolean
+  busy?: boolean
 }) {
   return (
     <div className={styles.row} data-dim={dim}>
@@ -259,7 +263,7 @@ function Row({
         data-locked={row.locked}
         onClick={() => onToggle(row.name)}
         title={row.display}
-        disabled={row.locked}
+        disabled={row.locked || busy}
       >
         <span className={styles.nameText}>
           <Icon name={row.isFile ? 'file' : 'folder'} size={13} className={styles.rowIcon} />
@@ -275,7 +279,7 @@ function Row({
               className="chip"
               title={STRATEGY_HELP[s] ?? s}
               data-on={(current ?? row.current) === s}
-              disabled={row.locked}
+              disabled={row.locked || busy}
               onClick={() => onStrategy(row.name, s)}
             >
               {s}
