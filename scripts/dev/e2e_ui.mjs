@@ -490,21 +490,29 @@ async function basicSuite() {
   await clickRowChip('mods', '替换重名')
   dev = await waitDev((d) => (d.strategies ?? []).find((r) => r.name === 'mods')?.current === '替换重名')
   check(!!dev, '开发者策略可改（mods → 替换重名）')
-  // 导出选项
-  await clickText('压缩到最小体积')
-  dev = await waitDev((d) => d.options?.min_size === true)
-  check(!!dev, '导出选项可切换（min_size）')
+  // 导出选项：旧「最小体积」已隐藏，只保留明确的 EAPK2 格式开关
+  check(await page.getByText('压缩到最小体积', { exact: true }).count() === 0,
+        '不再显示误导性的旧压缩名称')
+  await clickText('EAPK2 高压缩', { exact: false })
+  dev = await waitDev((d) => d.options?.super_compress === true)
+  check(!!dev, 'EAPK2 高压缩可切换')
+  await clickText('EAPK2 高压缩', { exact: false })
+  await waitDev((d) => d.options?.super_compress === false)
 
-  // ---- 子项下拉：默认展开，父名称折叠与导出勾选相互独立 ----
+  // ---- 子项悬浮层：悬停展开；安全三角由独立浏览器测试覆盖 ----
   const group = page.locator('[data-scope-row="resourcepacks"]')
   const packRow = group.getByRole('button', { name: 'resourcepacks', exact: true })
-  check(await packRow.getAttribute('aria-expanded') === 'true', '资源包子项默认展开')
-  const layer = group.locator('#scope-children-resourcepacks')
+  check(await packRow.getAttribute('aria-expanded') === 'false', '资源包子项默认收起')
+  await packRow.hover()
+  await page.waitForTimeout(260)
+  const layer = page.locator('[data-kind="sub"]')
+  await layer.waitFor({ state: 'visible' })
+  check(await packRow.getAttribute('aria-expanded') === 'true', '资源包悬停展开子项')
   const layerText = await layer.innerText()
   check(layerText.includes('资源包') && layerText.includes('keep.zip'),
-        '下拉列表列出资源包里的每一项', layerText.slice(0, 120))
+        '浮层列出资源包里的每一项', layerText.slice(0, 120))
   check(layerText.includes('全选') && layerText.includes('父级'),
-        '下拉列表带全选与父级策略提示')
+        '浮层带全选与父级策略提示')
 
   // 取消一项：计数回到 0/1，快照里 checked=false
   await layer.locator('button[aria-label="导出 keep.zip"]').click()
@@ -531,12 +539,15 @@ async function basicSuite() {
     const row = (d.strategies ?? []).find((r) => r.name === 'resourcepacks')
     return row?.subs?.every((s) => s.checked) === true
   })
-  check(!!dev, '下拉列表「全选」可用')
+  check(!!dev, '浮层「全选」可用')
 
-  await packRow.click()
-  check(await group.locator('[data-scope-child]').count() === 0, '主条目可折叠子项')
-  await packRow.click()
-  check(await group.getByRole('switch', { name: '导出 keep.zip', exact: true }).getAttribute('aria-checked') === 'true',
+  await page.keyboard.press('Escape')
+  await layer.waitFor({ state: 'hidden' })
+  check(await packRow.getAttribute('aria-expanded') === 'false', 'Esc 收起悬浮子项')
+  await packRow.hover()
+  await page.waitForTimeout(260)
+  await layer.waitFor({ state: 'visible' })
+  check(await layer.getByRole('switch', { name: '导出 keep.zip', exact: true }).getAttribute('aria-checked') === 'true',
     '再次展开保留子项勾选')
 
   // ---- 更新日志：长按钮 → 独立窗口，所见即所得 ----

@@ -103,26 +103,34 @@ check(/1\.20\.1/.test(box), 'MC 版本显示')
 check(/Fabric/i.test(box), '加载器显示')
 await shot('dev-instance')
 
-// 动态子项首次默认展开；折叠与父级选择相互独立。
+// 动态子项：悬停展开，默认收起；展开后父级勾选保持不变。
 for (const folder of ['saves', 'resourcepacks', 'shaderpacks']) {
   const group = page.locator(`[data-scope-row="${folder}"]`)
   const heading = group.getByRole('button', { name: folder, exact: true })
   check(await group.getByRole('checkbox', { name: `导出 ${folder}`, exact: true }).getAttribute('aria-checked') === 'true',
     `${folder} 默认勾选`)
-  check(await heading.getAttribute('aria-expanded') === 'true' && await group.locator('[data-scope-child]').count() > 0,
-    `${folder} 子项默认展开`)
-  await heading.click()
-  check(await group.locator('[data-scope-child]').count() === 0, `${folder} 主条目可折叠`)
-  await heading.click()
-  check(await group.locator('[data-scope-child]').count() > 0 &&
-    await group.getByRole('checkbox', { name: `导出 ${folder}`, exact: true }).getAttribute('aria-checked') === 'true',
-    `${folder} 再展开保留父级勾选`)
+  check(await heading.getAttribute('aria-expanded') === 'false', `${folder} 子项默认收起`)
+  await heading.hover()
+  await page.waitForTimeout(260)
+  const layer = page.locator('[data-kind="sub"]')
+  await layer.waitFor({ state: 'visible' })
+  check(await heading.getAttribute('aria-expanded') === 'true' && await layer.locator('[data-scope-child]').count() > 0,
+    `${folder} 悬停展开子项`)
+  await page.keyboard.press('Escape')
+  await layer.waitFor({ state: 'hidden' })
+  check(await heading.getAttribute('aria-expanded') === 'false', `${folder} 关闭后保留父级勾选`)
 }
-await page.locator('[data-scope-row="saves"]').getByRole('switch', { name: '导出 WorldA', exact: true }).click()
+const savesHeading = page.locator('[data-scope-row="saves"]').getByRole('button', { name: 'saves', exact: true })
+await savesHeading.hover()
+await page.waitForTimeout(260)
+const savesLayer = page.locator('[data-kind="sub"]')
+await savesLayer.waitFor({ state: 'visible' })
+await savesLayer.getByRole('switch', { name: '导出 WorldA', exact: true }).click()
 await page.waitForFunction(() => {
   const dev = window.__pe.useApp.getState().state?.dev
   return dev?.strategies.find((r) => r.name === 'saves')?.subs?.find((s) => s.name === 'WorldA')?.checked === false
 })
+await page.keyboard.press('Escape')
 
 // 故障回归：最后一次输入后立刻保存，不能依赖 400ms 自动保存定时器。
 await page.getByRole('button', { name: '编写更新日志', exact: true }).click()

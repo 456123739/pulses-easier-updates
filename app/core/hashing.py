@@ -7,7 +7,7 @@ hashing.py — 文件级 / 文件夹级哈希
 文件夹级哈希：
   - 对文件夹内所有文件的 相对路径|大小|mtime 拼接后 SHA-256（不读内容）
 
-支持 exclude_tops：构建清单时跳过这些顶层目录（用于"最小体积"模式）。
+支持 exclude_tops：构建清单时跳过这些顶层目录（用于导出范围排除）。
 """
 
 import hashlib
@@ -78,7 +78,7 @@ def build_hash_manifest(
     root           整合包根目录（通常是 overrides/）
     whitelist      需要文件级哈希的路径列表（可含子目录）
     index_hashes   modrinth.index.json 里的哈希，优先使用
-    exclude_tops   跳过的顶层目录名（最小体积模式下排除的文件夹）
+    exclude_tops   跳过的顶层目录名（按导出范围排除的文件夹）
 
     返回
     ----

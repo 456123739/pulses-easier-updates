@@ -16,8 +16,9 @@ const OPTIONS = [
   { id: 'include_hashes', label: '写入文件哈希', desc: '更新时可以逐文件校验，强烈建议保留' },
   { id: 'tamper_proof', label: '完整性签名', desc: '逐条记录内容哈希，玩家端会拒绝被改坏的更新包（不证明来源）' },
   { id: 'precompute_overrides', label: '预计算覆盖文件', desc: '打包时就比对好，玩家端比对更快' },
-  { id: 'min_size', label: '压缩到最小体积', desc: '忽略排除目录，包更小但更新更慢' },
-  { id: 'super_compress', label: 'Osmium 超级压缩（beta）', desc: '锇密度引擎：EAPK2 + 存档/JAR 去外壳，包更小；需要新版客户端。关闭时导出旧版 ZIP（旧客户端可读）' },
+  // 「最小体积」是旧版内容裁剪开关：新版第一步已经直接选择范围，
+  // 继续展示只会让人以为它和下面的压缩格式是同一件事，因此不再暴露。
+  { id: 'super_compress', label: 'EAPK2 高压缩（beta）', desc: '改用 EAPK2 容器并压缩存档/JAR，只改变打包方式，不改变第一步选中的内容；需要新版客户端，关闭时导出兼容旧版 ZIP。可与第一步的内容选择同时使用。' },
 ]
 
 const DEFAULT_OPTIONS: Record<string, boolean> = {
@@ -75,16 +76,13 @@ export default function DeveloperView() {
   const peekLayer = useRef<RectLike | null>(null)
   const [pendingOp, setPendingOp] = useState<{ key: string; label: string } | null>(null)
   const pendingRef = useRef<string | null>(null)
-  // 子项是导出范围的一部分，首次识别来源时全部展开，名称按钮只负责折叠。
-  const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const toggleExpanded = (name: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
-      return next
-    })
-  }
+  // saves / resourcepacks / shaderpacks 的子项：父行悬停后浮出，
+  // 而不是把整段列表撑开。安全三角由下面的指针走廊负责。
+  const [subMenu, setSubMenu] = useState<{ name: string; anchor: HTMLElement } | null>(null)
+  const subOpen = useRef<number | null>(null)
+  const subClose = useRef<number | null>(null)
+  const subLayer = useRef<RectLike | null>(null)
+  const subDragging = useRef(false)
 
   const beginPending = (key: string, label: string): boolean => {
     if (pendingRef.current) return false
@@ -144,6 +142,63 @@ export default function DeveloperView() {
     return () => window.removeEventListener('pointermove', onMove)
   }, [peek])
 
+  const clearSubTimers = () => {
+    if (subOpen.current !== null) window.clearTimeout(subOpen.current)
+    if (subClose.current !== null) window.clearTimeout(subClose.current)
+    subOpen.current = null
+    subClose.current = null
+  }
+
+  const hoverSub = (name: string, anchor: HTMLElement) => {
+    const same = subMenu?.name === name
+    clearSubTimers()
+    if (same) return
+    subLayer.current = null
+    subOpen.current = window.setTimeout(() => setSubMenu({ name, anchor }), 140)
+  }
+
+  const leaveSub = (event: React.PointerEvent) => {
+    clearSubTimers()
+    if (!subMenu || subDragging.current) return
+    const point = { x: event.clientX, y: event.clientY }
+    if (subLayer.current
+        && isInSafeRegion(subMenu.anchor.getBoundingClientRect(), subLayer.current, point, 14)) {
+      return
+    }
+    // 220ms：给鼠标在浮层边缘轻微抖动留缓冲，不把微小偏移当成离开。
+    subClose.current = window.setTimeout(() => setSubMenu(null), 220)
+  }
+
+  const closeSub = () => {
+    clearSubTimers()
+    subLayer.current = null
+    subDragging.current = false
+    setSubMenu(null)
+  }
+
+  // 浮层打开后继续跟踪真实指针；安全三角内取消关闭，走出去才收起。
+  useEffect(() => {
+    if (!subMenu) return
+    const onMove = (event: PointerEvent) => {
+      if (subDragging.current) return
+      const layer = subLayer.current
+      if (!layer) return
+      const point = { x: event.clientX, y: event.clientY }
+      if (isInSafeRegion(subMenu.anchor.getBoundingClientRect(), layer, point, 14)) {
+        if (subClose.current !== null) {
+          window.clearTimeout(subClose.current)
+          subClose.current = null
+        }
+        return
+      }
+      if (subClose.current === null) {
+        subClose.current = window.setTimeout(() => setSubMenu(null), 220)
+      }
+    }
+    window.addEventListener('pointermove', onMove, { passive: true })
+    return () => window.removeEventListener('pointermove', onMove)
+  }, [subMenu])
+
   const setSub = async (path: string, checked?: boolean, strategy?: string) => {
     if (!connected || subBusy || scopeBusy || specialBusy || pendingRef.current) return
     setSubBusy(true)
@@ -187,7 +242,10 @@ export default function DeveloperView() {
     const rows = dev?.strategies ?? []
     if (!rows.length) return
     setScope(new Set(rows.filter((r) => !r.excluded).map((r) => r.name)))
-    setExpanded(new Set(rows.filter((r) => r.subs !== undefined).map((r) => r.name)))
+    clearSubTimers()
+    setSubMenu(null)
+    subLayer.current = null
+    subDragging.current = false
     setStage('scope')
     setEstimate(null)
   }, [dev?.instance?.root, dev?.source?.path])
@@ -389,6 +447,12 @@ export default function DeveloperView() {
   const visibleRows = stage === 'strategy'
     ? allRows.filter((row) => !row.excluded)
     : allRows
+  const activeSubRow = subMenu
+    ? allRows.find((row) => row.name === subMenu.name) ?? null
+    : null
+  const activeSubSelected = activeSubRow
+    ? (stage === 'scope' ? scope.has(activeSubRow.name) : !activeSubRow.excluded)
+    : false
 
   return (
     <div className={styles.page} data-mode={mode}>
@@ -544,10 +608,13 @@ export default function DeveloperView() {
             {visibleRows.map((row) => {
               const selected = stage === 'scope' ? scope.has(row.name) : !row.excluded
               const hasSubs = row.subs !== undefined
-              const isExpanded = expanded.has(row.name)
+              const isSubOpen = subMenu?.name === row.name
               return (
                 <div key={row.name} className={styles.rowGroup} data-scope-row={row.name}>
-                  <div className={styles.row} data-off={!selected}>
+                  <div
+                    className={styles.row}
+                    data-off={!selected}
+                  >
                     <button
                       type="button"
                       role="checkbox"
@@ -565,10 +632,22 @@ export default function DeveloperView() {
                       className={styles.rowName}
                       data-on={selected}
                       aria-label={row.name}
-                      aria-expanded={hasSubs ? isExpanded : undefined}
+                      aria-expanded={hasSubs ? isSubOpen : undefined}
+                      onPointerEnter={hasSubs ? (event) => hoverSub(row.name, event.currentTarget) : undefined}
+                      onPointerLeave={hasSubs ? leaveSub : undefined}
                       aria-controls={hasSubs ? `scope-children-${row.name}` : undefined}
-                      onClick={() => hasSubs ? toggleExpanded(row.name) : stage === 'scope'
-                        ? toggleScope(row.name) : void toggleExcluded(row)}
+                      onClick={(event) => {
+                        if (hasSubs) {
+                          if (!isSubOpen) {
+                            clearSubTimers()
+                            subLayer.current = null
+                            setSubMenu({ name: row.name, anchor: event.currentTarget })
+                          }
+                          return
+                        }
+                        if (stage === 'scope') toggleScope(row.name)
+                        else void toggleExcluded(row)
+                      }}
                     >
                       <Icon name={row.isFile ? 'file' : 'folder'} size={13} />
                       <span>{row.name}</span>
@@ -577,7 +656,7 @@ export default function DeveloperView() {
                           <span className={styles.subCount}>
                             {row.subs!.filter((x) => x.checked).length}/{row.subs!.length}
                           </span>
-                          <span className={styles.disclosure} data-expanded={isExpanded}>
+                          <span className={styles.disclosure} data-expanded={isSubOpen}>
                             <Icon name="chevron" size={11} />
                           </span>
                         </>
@@ -601,20 +680,6 @@ export default function DeveloperView() {
                       </div>
                     )}
                   </div>
-                  {hasSubs && isExpanded && (
-                    <div id={`scope-children-${row.name}`} className={styles.subTree}>
-                      <SubScopeLayer
-                        row={row}
-                        inline
-                        pendingPath={subPending}
-                        showStrategies={stage === 'strategy'}
-                        busy={!selected || subBusy || !connected || exporting || loading || scopeBusy || Boolean(specialBusy)}
-                        onToggle={(path, checked) => void setSub(path, checked)}
-                        onStrategy={(path, strategy) => void setSub(path, undefined, strategy)}
-                        onAll={(checked) => void setSubAll(row.name, checked)}
-                      />
-                    </div>
-                  )}
                 </div>
               )
             })}
@@ -624,6 +689,36 @@ export default function DeveloperView() {
               </div>
             )}
           </div>
+          <Floating3DLayer
+            open={Boolean(activeSubRow)}
+            anchor={subMenu?.anchor ?? null}
+            onRequestClose={closeSub}
+            onPointerEnter={clearSubTimers}
+            onPointerLeave={leaveSub}
+            onDragChange={(dragging) => {
+              subDragging.current = dragging
+              if (dragging) clearSubTimers()
+            }}
+            onGeometry={(rect) => { subLayer.current = rect }}
+            kind="sub"
+            width={400}
+            overlap={48}
+            label={activeSubRow ? `${activeSubRow.title || activeSubRow.name} 的子项` : undefined}
+          >
+            {activeSubRow && (
+              <div id={`scope-children-${activeSubRow.name}`}>
+                <SubScopeLayer
+                  row={activeSubRow}
+                  pendingPath={subPending}
+                  showStrategies={stage === 'strategy'}
+                  busy={!activeSubSelected || !connected || subBusy || exporting || loading || scopeBusy || Boolean(specialBusy)}
+                  onToggle={(path, checked) => void setSub(path, checked)}
+                  onStrategy={(path, strategy) => void setSub(path, undefined, strategy)}
+                  onAll={(checked) => void setSubAll(activeSubRow.name, checked)}
+                />
+              </div>
+            )}
+          </Floating3DLayer>
           <Floating3DLayer
             open={Boolean(peekItem)}
             anchor={peek?.anchor ?? null}
@@ -760,6 +855,7 @@ export default function DeveloperView() {
         <div className={`${styles.surface} ${styles.panel}`}>
           <div className={styles.panelHead}>
             <span className="t-title">导出选项</span>
+            <span className="t-small">只影响打包与校验，不改变上一步的内容范围</span>
           </div>
           <div className={styles.opts}>
             {OPTIONS.map((o) => {

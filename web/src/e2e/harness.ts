@@ -735,29 +735,37 @@ async function basicSuite(fx: BasicFixture, work: string): Promise<void> {
     '开发者定位本地实例', JSON.stringify(dev?.mode))
   check((dev?.strategies ?? []).length >= 2, '开发者列出更新范围',
     JSON.stringify((dev?.strategies ?? []).map((r) => r.name)))
-  // 子项默认直接展开；名称按钮只能折叠，不能顺手改变父/子项的选择。
+  // 子项默认收起；父行悬停/点击后打开浮层，不能顺手改变父/子项的选择。
   const dynamicRows = (dev?.strategies ?? []).filter((row) => row.subs !== undefined)
   need(dynamicRows.some((row) => row.name === 'resourcepacks'
     && row.subs?.some((sub) => sub.name === 'keep.zip')), '实例资源包子项夹具存在')
   for (const row of dynamicRows) {
-    const rendered = await waitFor(() => {
-      const element = scopeRow(row.name)
-      const name = element?.querySelector<HTMLButtonElement>(`button[aria-label="${row.name}"]`)
-      return name?.getAttribute('aria-expanded') === 'true' ? element : null
-    }, 10000)
-    need(!!rendered, `${row.name} 子项默认展开`)
+    const rowEl = scopeRow(row.name)
+    const nameBtn = rowEl?.querySelector<HTMLButtonElement>(`button[aria-label="${row.name}"]`)
+    check(nameBtn?.getAttribute('aria-expanded') === 'false', `${row.name} 子项默认收起`)
+    nameBtn?.click()
+    need(!!(await waitFor(() => {
+      const n = scopeRow(row.name)?.querySelector<HTMLButtonElement>(`button[aria-label="${row.name}"]`)
+      return n?.getAttribute('aria-expanded') === 'true' && row.subs?.every((sub) => scopeChild(sub.path))
+    }, 10000)), `${row.name} 点击后展开子项`)
     check(!row.excluded && (row.subs ?? []).every((sub) => sub.checked),
       `${row.name} 及子项默认勾选`, JSON.stringify(row))
-    check(rendered?.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') === 'true',
+    check(scopeRow(row.name)?.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') === 'true',
       `${row.name} 父级导出复选框默认勾选`)
     for (const sub of row.subs ?? []) {
       const child = scopeChild(sub.path)
-      check(!!child && isShown(child), `${sub.path} 子项默认可见`)
+      check(!!child && isShown(child), `${sub.path} 子项可见`)
       check(child?.querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'true',
         `${sub.path} 子项导出开关默认勾选`)
     }
+    await pressEsc()
+    need(!!(await waitFor(() =>
+      (row.subs ?? []).every((sub) => !scopeChild(sub.path)), 5000)), `${row.name} Esc 关闭子项`)
   }
   const childPath = 'resourcepacks/keep.zip'
+  const resourceName = scopeRow('resourcepacks')?.querySelector<HTMLButtonElement>('button[aria-label="resourcepacks"]')
+  resourceName?.click()
+  need(!!(await waitFor(() => scopeChild(childPath), 10000)), '重新打开资源包子项')
   const childToggle = await waitFor(() =>
     scopeChild(childPath)?.querySelector<HTMLButtonElement>('button[role="switch"]'), 10000)
   need(!!childToggle && !childToggle.disabled, '资源包子项可独立选择')
@@ -771,12 +779,12 @@ async function basicSuite(fx: BasicFixture, work: string): Promise<void> {
     excluded: deselected?.excluded,
     subs: deselected?.subs?.map((sub) => ({ path: sub.path, checked: sub.checked })),
   })
-  await clickText('resourcepacks', { exact: true })
-  need(!!(await waitFor(() => !scopeChild(childPath), 10000)), '名称按钮收起内联子项')
+  await pressEsc()
+  need(!!(await waitFor(() => !scopeChild(childPath), 10000)), 'Esc 收起悬浮子项')
   check(scopeRow('resourcepacks')?.querySelector('button[aria-label="resourcepacks"]')
     ?.getAttribute('aria-expanded') === 'false', '收起时 aria-expanded 为 false')
-  await clickText('resourcepacks', { exact: true })
-  need(!!(await waitFor(() => scopeChild(childPath), 10000)), '名称按钮重新展开内联子项')
+  scopeRow('resourcepacks')?.querySelector<HTMLButtonElement>('button[aria-label="resourcepacks"]')?.click()
+  need(!!(await waitFor(() => scopeChild(childPath), 10000)), '名称按钮重新展开悬浮子项')
   const afterExpand = (await devSnap())?.strategies.find((row) => row.name === 'resourcepacks')
   check(JSON.stringify({
     excluded: afterExpand?.excluded,
@@ -829,10 +837,20 @@ async function basicSuite(fx: BasicFixture, work: string): Promise<void> {
   dev = await devSnap()
   check((dev?.strategies ?? []).find((r) => r.name === 'mods')?.current === '替换重名',
     '开发者策略可改（mods → 替换重名）')
-  // 导出选项
-  await clickText('压缩到最小体积')
-  dev = await devSnap()
-  check(dev?.options?.min_size === true, '导出选项可切换（min_size）')
+  // 导出选项：旧「最小体积」已隐藏，只保留明确的 EAPK2 格式开关
+  check(!bodyText().includes('压缩到最小体积') && !bodyText().includes('Osmium 超级压缩'),
+    '不再显示误导性的旧压缩名称')
+  await clickText('EAPK2 高压缩', { exact: false })
+  dev = await waitFor(async () => {
+    const d = await devSnap()
+    return d?.options?.super_compress === true ? d : null
+  }, 10000)
+  check(!!dev, 'EAPK2 高压缩可切换')
+  await clickText('EAPK2 高压缩', { exact: false })
+  await waitFor(async () => {
+    const d = await devSnap()
+    return d?.options?.super_compress === false ? d : null
+  }, 10000)
   const panelTitles = Array.from(document.querySelectorAll<HTMLElement>('.t-title'))
     .filter(isShown).map((title) => squeeze(title.innerText))
   check(!panelTitles.includes('导出内容'), '旧的独立「导出内容」面板已移除',
