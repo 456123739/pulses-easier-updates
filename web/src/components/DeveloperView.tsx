@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke, pickPath } from '@/bridge'
 import type { AppState, DevSnapshot, DevStrategy } from '@/bridge/protocol'
+import { isInSafeRegion, type RectLike } from '@/lib/safeTriangle'
 import { useApp } from '@/store/app'
 import { useUi } from '@/store/ui'
 import DropZone from './DropZone'
@@ -61,6 +62,7 @@ export default function DeveloperView() {
   const [outPath, setOutPath] = useState('')
   const [specialBusy, setSpecialBusy] = useState('')
   const [subBusy, setSubBusy] = useState(false)
+  const [subPending, setSubPending] = useState('')
   // PCL 式三步：选条目 → 设策略 → 确认并开始
   const [stage, setStage] = useState<'scope' | 'strategy'>('scope')
   const [scope, setScope] = useState<Set<string>>(new Set())
@@ -70,6 +72,9 @@ export default function DeveloperView() {
   const [peek, setPeek] = useState<{ key: string; anchor: HTMLElement } | null>(null)
   const peekOpen = useRef<number | null>(null)
   const peekClose = useRef<number | null>(null)
+  const peekLayer = useRef<RectLike | null>(null)
+  const [pendingOp, setPendingOp] = useState<{ key: string; label: string } | null>(null)
+  const pendingRef = useRef<string | null>(null)
   // 子项是导出范围的一部分，首次识别来源时全部展开，名称按钮只负责折叠。
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const toggleExpanded = (name: string) => {
@@ -81,6 +86,17 @@ export default function DeveloperView() {
     })
   }
 
+  const beginPending = (key: string, label: string): boolean => {
+    if (pendingRef.current) return false
+    pendingRef.current = key
+    setPendingOp({ key, label })
+    return true
+  }
+  const endPending = () => {
+    pendingRef.current = null
+    setPendingOp(null)
+  }
+
   const clearPeek = () => {
     if (peekOpen.current !== null) window.clearTimeout(peekOpen.current)
     if (peekClose.current !== null) window.clearTimeout(peekClose.current)
@@ -90,17 +106,48 @@ export default function DeveloperView() {
 
   const hoverPeek = (key: string, anchor: HTMLElement) => {
     clearPeek()
+    peekLayer.current = null
     peekOpen.current = window.setTimeout(() => setPeek({ key, anchor }), 170)
   }
 
-  const leavePeek = () => {
+  const leavePeek = (event: React.PointerEvent) => {
     clearPeek()
+    const point = { x: event.clientX, y: event.clientY }
+    // 指针从主条目斜着走向子菜单时，不把中间的间隙当成离开。
+    if (peek && peekLayer.current
+        && isInSafeRegion(peek.anchor.getBoundingClientRect(), peekLayer.current, point, 12)) {
+      return
+    }
     peekClose.current = window.setTimeout(() => setPeek(null), 180)
   }
 
+  // 已经打开后仍要跟踪指针：进入安全三角就取消关闭，彻底走出去才收起。
+  // 这一步不能只依赖 mouseleave，因为浮层和主条目之间有一段无元素间隙。
+  useEffect(() => {
+    if (!peek) return
+    const onMove = (event: PointerEvent) => {
+      const layer = peekLayer.current
+      if (!layer) return
+      const point = { x: event.clientX, y: event.clientY }
+      if (isInSafeRegion(peek.anchor.getBoundingClientRect(), layer, point, 12)) {
+        if (peekClose.current !== null) {
+          window.clearTimeout(peekClose.current)
+          peekClose.current = null
+        }
+        return
+      }
+      if (peekClose.current === null) {
+        peekClose.current = window.setTimeout(() => setPeek(null), 180)
+      }
+    }
+    window.addEventListener('pointermove', onMove, { passive: true })
+    return () => window.removeEventListener('pointermove', onMove)
+  }, [peek])
+
   const setSub = async (path: string, checked?: boolean, strategy?: string) => {
-    if (!connected || subBusy) return
+    if (!connected || subBusy || pendingRef.current) return
     setSubBusy(true)
+    setSubPending(path)
     try {
       const snap = await invoke<DevSnapshot>('dev.sub.set', { path, checked, strategy })
       if (snap) patchState({ dev: snap })
@@ -108,19 +155,22 @@ export default function DeveloperView() {
       pushToast(err instanceof Error ? err.message : '保存失败', 'error')
     } finally {
       setSubBusy(false)
+      setSubPending('')
     }
   }
 
   const setSubAll = async (folder: string, checked: boolean) => {
-    if (!connected || subBusy) return
+    if (!connected || subBusy || pendingRef.current) return
     setSubBusy(true)
+    setSubPending(`all:${folder}`)
     try {
       const snap = await invoke<DevSnapshot>('dev.sub.all', { folder, checked })
       if (snap) patchState({ dev: snap })
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : '保存失败', 'error')
+      pushToast(err instanceof Error ? err.message : '保存失败，请重试', 'error')
     } finally {
       setSubBusy(false)
+      setSubPending('')
     }
   }
 
@@ -185,7 +235,7 @@ export default function DeveloperView() {
 
   // 特殊导出内容：勾一个就重扫一次（后端 dev.rule.set），扫描期间禁用这一行
   const setSpecial = async (key: string, value: boolean) => {
-    if (!connected || specialBusy) return
+    if (!connected || specialBusy || pendingRef.current) return
     setSpecialBusy(key)
     try {
       const snap = await invoke<DevSnapshot>('dev.rule.set', { key, value })
@@ -198,39 +248,48 @@ export default function DeveloperView() {
   }
 
   const setOption = async (key: string, value: boolean) => {
-    if (!connected) return
+    if (!connected || !beginPending(`option:${key}`, '正在保存导出选项…')) return
     try {
       await invoke('dev.option.set', { key, value })
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : '保存失败', 'error')
+      pushToast(err instanceof Error ? err.message : '保存失败，请重试', 'error')
+    } finally {
+      endPending()
     }
   }
 
   const setStrategy = async (name: string, value: string) => {
-    if (!connected) return
+    if (!connected || !beginPending(`strategy:${name}`, '正在保存更新策略…')) return
     try {
       await invoke('dev.strategy.set', { name, value })
-    } catch {
-      /* 忽略 */
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '保存策略失败，请重试', 'error')
+    } finally {
+      endPending()
     }
   }
 
   const toggleExcluded = async (row: DevStrategy) => {
-    if (!connected) return
+    if (!connected || !beginPending(`exclude:${row.name}`, '正在更新导出范围…')) return
     try {
       await invoke('dev.strategy.set', { name: row.name, excluded: !row.excluded })
-    } catch {
-      /* 忽略 */
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '更新导出范围失败，请重试', 'error')
+    } finally {
+      endPending()
     }
   }
 
   const clearSource = async () => {
     if (!connected) return
     if (!window.confirm('清空当前整合包和导出设置？')) return
+    if (!beginPending('clear', '正在清空当前导出…')) return
     try {
       await invoke('dev.clear')
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : '清空失败', 'error')
+      pushToast(err instanceof Error ? err.message : '清空失败，请重试', 'error')
+    } finally {
+      endPending()
     }
   }
 
@@ -244,7 +303,7 @@ export default function DeveloperView() {
   }
 
   const applyScope = async () => {
-    if (!connected || !scope.size || scopeBusy) return
+    if (!connected || !scope.size || scopeBusy || pendingRef.current) return
     setScopeBusy(true)
     try {
       await invoke('dev.scope.set', { included: [...scope] })
@@ -259,6 +318,17 @@ export default function DeveloperView() {
       pushToast(err instanceof Error ? err.message : '保存范围失败', 'error')
     } finally {
       setScopeBusy(false)
+    }
+  }
+
+  const abortExport = async () => {
+    if (!connected || !beginPending('abort', '正在取消导出…')) return
+    try {
+      await invoke('dev.abort')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '取消失败，请重试', 'error')
+    } finally {
+      endPending()
     }
   }
 
@@ -277,12 +347,15 @@ export default function DeveloperView() {
 
   const build = async () => {
     if (!connected || !rootPath) return
+    if (!beginPending('build', '正在启动制作…')) return
     const dir = rootPath.replace(/[\\/][^\\/]+$/, '')
     const out = outPath || `${dir}/${outName || 'update.eapack'}`
     try {
       await invoke('dev.export', { path: out })
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : '导出失败', 'error')
+      pushToast(err instanceof Error ? err.message : '导出失败，请重试', 'error')
+    } finally {
+      endPending()
     }
   }
 
@@ -296,6 +369,10 @@ export default function DeveloperView() {
       }`
     : ''
   const hasSource = Boolean(dev?.source || instance)
+  const actionLabel = pendingOp?.label
+    || (specialBusy ? '正在保存特殊导出选项…' : '')
+    || (subBusy ? '正在保存子项…' : '')
+    || (scopeBusy ? '正在保存导出范围…' : '')
 
   // 更新日志按钮上的摘要：第一行有效内容 + 字数
   const changelogText = (dev?.changelog ?? '').trim()
@@ -359,6 +436,13 @@ export default function DeveloperView() {
             选择目录…
           </button>
         </div>
+
+        {actionLabel && (
+          <div className={styles.actionStatus} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden />
+            {actionLabel}
+          </div>
+        )}
 
         {!loading && recent.length > 0 && (
           <div className={styles.recentRow}>
@@ -434,9 +518,9 @@ export default function DeveloperView() {
                 <button
                   className={`btn btn-ghost ${styles.clearBtn}`}
                   onClick={() => void clearSource()}
-                  disabled={exporting}
+                  disabled={exporting || Boolean(pendingOp)}
                 >
-                  清空
+                  {pendingOp?.key === 'clear' ? '清空中…' : '清空'}
                 </button>
               )}
             </span>
@@ -469,7 +553,7 @@ export default function DeveloperView() {
                       aria-checked={selected}
                       aria-label={`导出 ${row.name}`}
                       className={styles.scopeToggle}
-                      disabled={!connected || exporting || loading || scopeBusy}
+                      disabled={!connected || exporting || loading || scopeBusy || Boolean(pendingOp)}
                       onClick={() => stage === 'scope' ? toggleScope(row.name) : void toggleExcluded(row)}
                     >
                       <span className={styles.checkBox} data-on={selected}>
@@ -505,7 +589,9 @@ export default function DeveloperView() {
                             key={s}
                             className="chip"
                             data-on={row.current === s}
-                            disabled={row.excluded || !connected}
+                            data-pending={pendingOp?.key === `strategy:${row.name}` || undefined}
+                            aria-busy={pendingOp?.key === `strategy:${row.name}` || undefined}
+                            disabled={row.excluded || !connected || Boolean(pendingOp)}
                             onClick={() => void setStrategy(row.name, s)}
                           >
                             {s}
@@ -519,8 +605,9 @@ export default function DeveloperView() {
                       <SubScopeLayer
                         row={row}
                         inline
+                        pendingPath={subPending}
                         showStrategies={stage === 'strategy'}
-                        busy={!selected || subBusy || !connected || exporting || loading || scopeBusy}
+                        busy={!selected || subBusy || !connected || exporting || loading || scopeBusy || Boolean(specialBusy)}
                         onToggle={(path, checked) => void setSub(path, checked)}
                         onStrategy={(path, strategy) => void setSub(path, undefined, strategy)}
                         onAll={(checked) => void setSubAll(row.name, checked)}
@@ -542,6 +629,7 @@ export default function DeveloperView() {
             onRequestClose={() => setPeek(null)}
             onPointerEnter={clearPeek}
             onPointerLeave={leavePeek}
+            onGeometry={(rect) => { peekLayer.current = rect }}
             kind="peek"
             width={304}
             overlap={22}
@@ -586,9 +674,9 @@ export default function DeveloperView() {
                   className="btn btn-primary btn-lg"
                   style={{ marginLeft: 'auto' }}
                   onClick={() => void build()}
-                  disabled={!rootPath || exporting || loading}
+                  disabled={!rootPath || exporting || loading || Boolean(pendingOp)}
                 >
-                  {exporting ? '制作中…' : '开始制作更新包'}
+                  {exporting ? '制作中…' : pendingOp?.key === 'build' ? '正在启动…' : '开始制作更新包'}
                 </button>
               </>
             )}
@@ -609,9 +697,10 @@ export default function DeveloperView() {
                 <button
                   type="button"
                   className={styles.cancel}
-                  onClick={() => void invoke('dev.abort')}
+                  disabled={pendingOp?.key === 'abort'}
+                  onClick={() => void abortExport()}
                 >
-                  取消
+                  {pendingOp?.key === 'abort' ? '取消中…' : '取消'}
                 </button>
               )}
               <span className="t-small">
@@ -645,7 +734,9 @@ export default function DeveloperView() {
                   onPointerEnter={(e) => hoverPeek(item.key, e.currentTarget)}
                   onPointerLeave={leavePeek}
                   onClick={() => void setSpecial(item.key, !item.checked)}
-                  disabled={!connected || exporting || Boolean(specialBusy)}
+                  disabled={!connected || exporting || Boolean(specialBusy) || Boolean(pendingOp)}
+                  data-pending={specialBusy === item.key || undefined}
+                  aria-busy={specialBusy === item.key || undefined}
                 >
                   <span className={styles.switch} data-on={item.checked}>
                     <span className={styles.knob} />
@@ -678,7 +769,9 @@ export default function DeveloperView() {
                   className={styles.opt}
                   data-on={on}
                   onClick={() => void setOption(o.id, !on)}
-                  disabled={!connected}
+                  disabled={!connected || Boolean(pendingOp)}
+                  data-pending={pendingOp?.key === `option:${o.id}` || undefined}
+                  aria-busy={pendingOp?.key === `option:${o.id}` || undefined}
                 >
                   <span className={styles.switch} data-on={on}>
                     <span className={styles.knob} />

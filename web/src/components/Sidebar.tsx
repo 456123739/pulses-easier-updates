@@ -22,16 +22,21 @@ export default function Sidebar() {
   const setState = useApp((s) => s.setState)
   const pushToast = useApp((s) => s.pushToast)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [opening, setOpening] = useState('')
   const openSheet = useUi((s) => s.openSheet)
 
   const openPack = async (path: string) => {
-    if (!connected) return
+    if (!connected || opening) return
+    setOpening(path)
     try {
       const res = await invoke<{ state: { version: string } }>('app.pick_pack', { path })
       const next = (res as unknown as { state?: AppState }).state
       if (next) setState(next)
     } catch (err) {
       pushToast(err instanceof Error ? err.message : '定位失败', 'error')
+    } finally {
+      setOpening('')
     }
   }
 
@@ -46,12 +51,15 @@ export default function Sidebar() {
   }
 
   const clearRecent = async () => {
-    if (!connected || !recent.length) return
+    if (!connected || !recent.length || clearing) return
     if (!window.confirm('清空最近打开记录？不会删除任何整合包。')) return
+    setClearing(true)
     try {
       await invoke('app.recent.clear')
-    } catch {
-      /* 忽略 */
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '清空失败，请重试', 'error')
+    } finally {
+      setClearing(false)
     }
   }
 
@@ -73,7 +81,9 @@ export default function Sidebar() {
       <div className={`card ${styles.recentCard}`}>
         <div className={styles.cardHead}>
           <span className={styles.cardTitle}>最近打开</span>
-          <button className={styles.linkBtn} onClick={clearRecent}>清空记录</button>
+          <button className={styles.linkBtn} disabled={clearing} onClick={clearRecent}>
+            {clearing ? '清空中…' : '清空记录'}
+          </button>
         </div>
         <div className={styles.recentList}>
           {recent.length ? (
@@ -82,9 +92,11 @@ export default function Sidebar() {
                 key={r.path}
                 className={styles.recentRow}
                 title={r.path}
+                disabled={Boolean(opening)}
+                data-pending={opening === r.path || undefined}
                 onClick={() => void openPack(r.path)}
               >
-                {r.name}
+                {opening === r.path ? '打开中…' : r.name}
               </motion.button>
             ))
           ) : (

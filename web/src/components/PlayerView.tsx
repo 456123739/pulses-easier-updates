@@ -66,6 +66,10 @@ export default function PlayerView() {
   const setState = useApp((s) => s.setState)
   const strategyCommit = useRef<() => Promise<boolean>>(async () => true)
   const [pendingChangelog, setPendingChangelog] = useState<string | null>(null)
+  const [strategyBusy, setStrategyBusy] = useState(false)
+  const [clearBusy, setClearBusy] = useState(false)
+  const [importBusy, setImportBusy] = useState(false)
+  const [locateBusy, setLocateBusy] = useState(false)
   const patchState = useApp((s) => s.patchState)
 
   // 续传会先重新比对，再进入下载；按阶段展示，不能用接口回包前的旧状态判断。
@@ -92,19 +96,29 @@ export default function PlayerView() {
   }
 
   const onLocatePack = async () => {
-    if (!connected) return
+    if (!connected || locateBusy) return
+    setLocateBusy(true)
+    setHint('正在定位整合包…', 'info')
     try {
       const path = await pickPath('file', '')
       if (!path) return
       const res = await invoke<{ state: AppState }>('app.pick_pack', { path })
-      if (res.state) setState(res.state)
+      if (res.state) {
+        setState(res.state)
+        setHint('整合包已定位，可以拖入更新包了', 'info')
+      }
     } catch (err) {
       pushToast(err instanceof Error ? err.message : '定位失败', 'error')
+      setHint('定位失败，请重新选择整合包', 'error')
+    } finally {
+      setLocateBusy(false)
     }
   }
 
   const onPickUpdate = async () => {
-    if (!connected) return
+    if (!connected || importBusy) return
+    setImportBusy(true)
+    setHint('正在读取更新包…', 'info')
     try {
       const path = await pickPath('file', '')
       if (!path) return
@@ -113,26 +127,35 @@ export default function PlayerView() {
       if (pack) await invoke('pack.scan')
     } catch (err) {
       pushToast(err instanceof Error ? err.message : '导入失败', 'error')
+      setHint('更新包导入失败，请重试', 'error')
+    } finally {
+      setImportBusy(false)
     }
   }
 
   const onClearUpdate = async () => {
-    if (!connected || !updatePack) return
+    if (!connected || !updatePack || clearBusy) return
     if (!window.confirm('清空更新包和当前比对结果？')) return
+    setClearBusy(true)
     try {
       await invoke('update.clear')
-    } catch {
-      /* 忽略 */
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '清空失败，请重试', 'error')
+    } finally {
+      setClearBusy(false)
     }
   }
 
   const toggleChecked = async (name: string) => {
-    if (!connected) return
+    if (!connected || strategyBusy) return
     const row = flow?.strategies.find((r) => r.name === name)
+    setStrategyBusy(true)
     try {
       await invoke('update.strategy.set', { name, checked: !(row?.checked ?? true) })
-    } catch {
-      /* 忽略 */
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '保存勾选失败，请重试', 'error')
+    } finally {
+      setStrategyBusy(false)
     }
   }
 
@@ -167,10 +190,11 @@ export default function PlayerView() {
         <div className={styles.dropWrap}>
           <DropZone
             step="STEP 1"
-            title={pack ? pack.name : '定位整合包'}
+            title={locateBusy ? '正在定位…' : pack ? pack.name : '定位整合包'}
             subtitle={pack ? '点击更换实例' : '实例目录 / 整合包文件'}
-            hint={pack ? undefined : '或点击选择'}
+            hint={locateBusy ? '正在读取目录' : pack ? undefined : '或点击选择'}
             height={104}
+            locked={locateBusy}
             onPick={onLocatePack}
             ariaLabel="玩家端定位整合包"
             dropTarget="pack"
@@ -183,6 +207,7 @@ export default function PlayerView() {
             height={112}
             highlight={!updatePack}
             dropTarget="update"
+            locked={importBusy}
             onPick={onPickUpdate}
           />
           <div className={styles.clearRow}>
@@ -190,15 +215,16 @@ export default function PlayerView() {
               className="btn btn-ghost"
               style={{ height: 28, fontSize: 11.5 }}
               onClick={onClearUpdate}
-              disabled={!updatePack}
+              disabled={!updatePack || clearBusy}
             >
-              清空
+              {clearBusy ? '清空中…' : '清空'}
             </button>
           </div>
         </div>
 
         <StrategyCard
           onToggle={connected ? toggleChecked : undefined}
+          busy={strategyBusy}
           registerCommit={(fn) => { strategyCommit.current = fn }}
         />
 
@@ -285,7 +311,7 @@ export default function PlayerView() {
         </AnimatePresence>
 
         {liveHint && (
-          <div className={styles.hint} data-level={hintLevel}>
+          <div className={styles.hint} data-level={hintLevel} role="status" aria-live="polite">
             {liveHint}
           </div>
         )}

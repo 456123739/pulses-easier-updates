@@ -15,6 +15,8 @@ type Props = {
   busy?: boolean
   inline?: boolean
   showStrategies?: boolean
+  /** 正在保存的子项路径；用于把反馈落到被点的行 */
+  pendingPath?: string
   onToggle: (path: string, checked: boolean) => void
   onStrategy: (path: string, strategy: string) => void
   onAll?: (checked: boolean) => void
@@ -33,7 +35,7 @@ const fmtBytes = (bytes: number | undefined): string => {
   return `${size.toFixed(size >= 100 ? 0 : size >= 10 ? 1 : 2)} ${units[index] ?? 'TB'}`
 }
 
-export default function SubScopeLayer({ row, busy, inline = false, showStrategies = true, onToggle, onStrategy, onAll }: Props) {
+export default function SubScopeLayer({ row, busy, inline = false, showStrategies = true, pendingPath, onToggle, onStrategy, onAll }: Props) {
   const reduce = useReducedMotion()
   const subs = row.subs ?? []
   const picked = subs.filter((s) => s.checked)
@@ -55,6 +57,7 @@ export default function SubScopeLayer({ row, busy, inline = false, showStrategie
         key={sub.path}
         className={styles.item}
         data-off={!sub.checked}
+        data-pending={pendingPath === sub.path || undefined}
         data-scope-child={sub.path}
         {...motionStyle}
       >
@@ -122,7 +125,9 @@ export default function SubScopeLayer({ row, busy, inline = false, showStrategie
             type="button"
             className={styles.allBtn}
             data-on={allOn}
+            data-pending={pendingPath === `all:${row.name}` || undefined}
             aria-pressed={allOn}
+            aria-busy={pendingPath === `all:${row.name}` || undefined}
             disabled={busy || subs.length === 0}
             onClick={() => onAll?.(!allOn)}
           >
