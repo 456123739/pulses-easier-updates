@@ -23,6 +23,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 import packread
 from pathlib import Path
@@ -450,6 +451,59 @@ class TestRecordedHashes(_Base):
                                   folder_hashes={"kubejs": recorded},
                                   folder_full_tops={"kubejs"})
         self.assertEqual(len(full.modified), 1)
+
+    def test_subset_hash_reads_only_package_files_once(self):
+        """replace/skip 的子集摘要只读本地包内文件，不读更新包文件。"""
+        from app.core import differ
+        old = self.tmp / "old-fast"
+        new = self.tmp / "new-fast"
+        _write(old / "kubejs" / "a.js", "A")
+        _write(old / "kubejs" / "b.js", "B")
+        _write(old / "kubejs" / "player-only.js", "PLAYER")
+        _write(new / "kubejs" / "a.js", "A")
+        _write(new / "kubejs" / "b.js", "B")
+        recorded = differ.folder_hash(new / "kubejs", content=True)
+        hash_calls: list[Path] = []
+        original_hash = differ._hash_file
+
+        def record_hash(path, algo):
+            hash_calls.append(Path(path))
+            return original_hash(path, algo)
+
+        with mock.patch.object(differ, "_hash_file", side_effect=record_hash), \
+                mock.patch.object(differ, "_folder_content_diff",
+                                  side_effect=AssertionError("不应退回逐文件")):
+            result = differ.diff_from_manifest(
+                old, {}, compare_root=new, pack_tops={"kubejs"},
+                whitelist=["mods"], folder_hashes={"kubejs": recorded},
+                folder_full_tops=set())
+        self.assertIsNotNone(result)
+        self.assertEqual(result.modified, [])
+        self.assertEqual({p.name for p in hash_calls}, {"a.js", "b.js"})
+        self.assertTrue(all(str(p).startswith(str(old)) for p in hash_calls))
+
+    def test_subset_hash_detects_changed_and_missing_package_files(self):
+        from app.core import differ
+        from app.core.differ import diff_from_manifest, folder_hash
+        old = self.tmp / "old-changed"
+        new = self.tmp / "new-changed"
+        _write(old / "kubejs" / "a.js", "old")
+        _write(new / "kubejs" / "a.js", "new")
+        recorded = folder_hash(new / "kubejs", content=True)
+        with mock.patch.object(differ, "_folder_content_diff",
+                               side_effect=AssertionError("不应退回逐文件")):
+            changed = diff_from_manifest(
+                old, {}, compare_root=new, pack_tops={"kubejs"},
+                whitelist=["mods"], folder_hashes={"kubejs": recorded},
+                folder_full_tops=set())
+        self.assertEqual(len(changed.modified), 1)
+
+        (old / "kubejs" / "a.js").unlink()
+        missing = diff_from_manifest(
+            old, {}, compare_root=new, pack_tops={"kubejs"},
+            whitelist=["mods"], folder_hashes={"kubejs": recorded},
+            folder_full_tops=set())
+        self.assertEqual(len(missing.modified), 1)
 
 
 # ======================================================================

@@ -601,23 +601,38 @@ def diff_packs_parallel(
         else:
             recorded = f_hashes.get(name, "")
             if recorded:
-                # 极少数情况：记录值算的是"新包侧"，直接和本地侧比
-                same = bool(old_dir) and folder_hash(old_dir) == recorded
-                if not same:
-                    # 记录哈希包含整个目录。替换重名/跳过重名会保留
-                    # 本地额外文件；此时只看包内文件，避免更新完成后
-                    # kubejs 等目录永远被判为"有不同"。
-                    if (folder_full_tops is not None and old_dir is not None
-                            and new_dir is not None and new_dir.is_dir()):
-                        changed, extras = _folder_content_diff(old_dir, new_dir)
-                        if changed or (name in folder_full_tops and extras):
-                            result.modified.append(
-                                Change(Path(name), ChangeKind.MODIFIED,
-                                       is_folder_level=True))
-                    else:
+                # 非「完全匹配」时，整目录哈希会把本地额外文件算进去。
+                # 直接用包内文件名做子集摘要：不读包内文件，也不遍历
+                # 本地额外文件；包内没有差异就不必再逐文件比。
+                fast_same: bool | None = None
+                if (folder_full_tops is not None
+                        and name not in folder_full_tops
+                        and old_dir is not None and new_dir is not None
+                        and new_dir.is_dir()):
+                    fast_same = _folder_subset_matches(
+                        old_dir, new_dir, recorded)
+                if fast_same is not None:
+                    if not fast_same:
                         result.modified.append(
                             Change(Path(name), ChangeKind.MODIFIED,
                                    is_folder_level=True))
+                else:
+                    # 极少数情况：记录值算的是"新包侧"，直接和本地侧比
+                    same = bool(old_dir) and folder_hash(old_dir) == recorded
+                    if not same:
+                        # 老包/没有包内文件树时退回逐文件；正常新包已在上面
+                        # 用子集摘要判定，不再重复读包内每个文件。
+                        if (folder_full_tops is not None and old_dir is not None
+                                and new_dir is not None and new_dir.is_dir()):
+                            changed, extras = _folder_content_diff(old_dir, new_dir)
+                            if changed or (name in folder_full_tops and extras):
+                                result.modified.append(
+                                    Change(Path(name), ChangeKind.MODIFIED,
+                                           is_folder_level=True))
+                        else:
+                            result.modified.append(
+                                Change(Path(name), ChangeKind.MODIFIED,
+                                       is_folder_level=True))
             elif folders_differ(old_dir, new_dir):
                 # 没有 ea_hashes 的老包也按“包内文件”判断；否则默认
                 # 「替换重名」保留下来的本地脚本会让 kubejs 永久有差异。
@@ -699,6 +714,47 @@ def _rel_key(rel: str) -> str:
     """Windows 文件系统大小写不敏感；内容比对用规范化 key。"""
     text = str(rel).replace("\\", "/")
     return text.casefold() if os.name == "nt" else text
+
+
+def _folder_subset_matches(old_dir: Path | None,
+                           new_dir: Path | None,
+                           recorded: str) -> bool | None:
+    """只取包内文件，算本地一侧的目录摘要；返回是否与包记录一致。
+
+    `替换重名`/`跳过重名` 保留本地额外文件，不能把整目录所有文件都算进去。
+    包侧文件名和内容摘要已经在 `ea_hashes.folders` 里，因此只需按这些名字
+    读取本地对应文件（一次 SHA-1 + 一次目录摘要），不再读更新包文件，也不
+    遍历本地额外文件。算法必须与 `folder_hash(content=True)` 完全一致：
+    相对路径、大小、SHA-1 依次拼接；不含 mtime。
+
+    `None` 表示没有可用的包内文件清单，调用方应退回原来的逐文件比对。
+    这不是失败：老包/未解压的包可能只有目录摘要，没有文件树。
+    """
+    if old_dir is None or new_dir is None or not Path(new_dir).is_dir():
+        return None
+    package_files = _walk_rel_files(Path(new_dir))
+    if not package_files:
+        # 空目录也有确定的摘要；只比较空目录，不把本地额外文件算进来。
+        return hashlib.sha256().hexdigest() == recorded
+    digest = hashlib.sha256()
+    for rel in sorted(package_files):
+        local = Path(old_dir) / rel
+        try:
+            if not local.is_file():
+                return False
+            size = local.stat().st_size
+            sha1 = _hash_file(local, "sha1")
+        except OSError:
+            return False
+        if not sha1:
+            return False
+        digest.update(rel.encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(str(size).encode("ascii"))
+        digest.update(b"\x00")
+        digest.update(sha1.encode("ascii"))
+        digest.update(b"\n")
+    return digest.hexdigest() == recorded
 
 
 def _folder_content_diff(old_dir: Path | None,
@@ -806,7 +862,6 @@ def diff_from_manifest(
     # 覆盖率校验：包里确实存在的白名单文件，清单必须都记了。
     # 少记一个 → 那个文件会被当成"新包没有"（误删）或"没变化"（漏更新）。
     if pack_files:
-        covered = set(per_top) | set(index_by_top)
         for rel in pack_files:
             rel_s = str(rel).replace("\\", "/").strip("/")
             if not rel_s or "/" not in rel_s:
@@ -868,22 +923,34 @@ def diff_from_manifest(
                 result.added.append(Change(Path(top), ChangeKind.ADDED,
                                            is_folder_level=True))
             elif recorded:
-                same = folder_hash(local_top) == recorded
-                if not same:
-                    src_top = (Path(compare_root) / top
-                               if compare_root is not None else None)
-                    if (folder_full_tops is not None
-                            and src_top is not None and src_top.is_dir()):
-                        changed, extras = _folder_content_diff(
-                            local_top, src_top)
-                        if changed or (top in folder_full_tops and extras):
-                            result.modified.append(
-                                Change(Path(top), ChangeKind.MODIFIED,
-                                       is_folder_level=True))
-                    else:
+                src_top = (Path(compare_root) / top
+                           if compare_root is not None else None)
+                fast_same: bool | None = None
+                if (folder_full_tops is not None
+                        and top not in folder_full_tops
+                        and src_top is not None and src_top.is_dir()):
+                    fast_same = _folder_subset_matches(
+                        local_top, src_top, recorded)
+                if fast_same is not None:
+                    if not fast_same:
                         result.modified.append(
                             Change(Path(top), ChangeKind.MODIFIED,
                                    is_folder_level=True))
+                else:
+                    same = folder_hash(local_top) == recorded
+                    if not same:
+                        if (folder_full_tops is not None
+                                and src_top is not None and src_top.is_dir()):
+                            changed, extras = _folder_content_diff(
+                                local_top, src_top)
+                            if changed or (top in folder_full_tops and extras):
+                                result.modified.append(
+                                    Change(Path(top), ChangeKind.MODIFIED,
+                                           is_folder_level=True))
+                        else:
+                            result.modified.append(
+                                Change(Path(top), ChangeKind.MODIFIED,
+                                       is_folder_level=True))
             else:
                 return None
             _p(i + 1)
