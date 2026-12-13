@@ -826,6 +826,7 @@ def diff_from_manifest(
     progress: Callable[[int, int, str], None] | None = None,
     folder_full_tops: set[str] | None = None,
     folder_hash_trusted: bool = True,
+    compare_complete: bool = True,
 ) -> DiffResult | None:
     """
     只用**更新包自带的哈希清单**比对，不必等解压完成。
@@ -837,6 +838,10 @@ def diff_from_manifest(
 
     `compare_root` 是"已经解压出来的那部分"（只需根目录散文件，很快），
     用来处理根目录文件；目录部分完全走清单。
+
+    `compare_complete` 表示 `compare_root` 是否**已完整解压**。桌面端是
+    后台边解压边比对，那份树随时只写了一半；此时绝不能拿它当"包里有什么"
+    的依据（会把还没落盘的文件判成删除），缺清单时宁可退回慢路径。
 
     返回 None 表示"清单不足以判断"（例如某个既有目录没有记录哈希），
     调用方应退回"等解压完成再逐文件比"的老路径 —— 宁可慢，不能错。
@@ -879,7 +884,8 @@ def diff_from_manifest(
     if partial & (tops | set(per_top)):
         # 有实际解压树且包内文件清单覆盖这个顶层时，实际文件可以补齐
         # 清单缺失（混合 index + overrides 常见），不必退回会误删的旧路。
-        can_use_actual = bool(compare_root and pack_files)
+        # 只有"解压已完成"的树才能补清单缺口；半棵树等于没有。
+        can_use_actual = bool(compare_root and pack_files and compare_complete)
         if not can_use_actual or any(
                 not (Path(compare_root) / top).is_dir() for top in partial
                 if top in tops):
@@ -897,9 +903,10 @@ def diff_from_manifest(
                 continue
             if rel_s not in index_by_top.get(top, {}) and \
                     rel_s[len(top) + 1:] not in per_top.get(top, {}):
-                # 实际解压树存在时，缺失的逐文件清单可由实际文件补齐；
-                # 没有实际树才必须退回，不能凭不完整清单判删除。
-                if not (compare_root and (Path(compare_root) / top).is_dir()):
+                # 完整解压树存在时，缺失的逐文件清单可由实际文件补齐；
+                # 半棵树或没有树都必须退回，不能凭不完整清单判删除。
+                if not (compare_complete and compare_root
+                        and (Path(compare_root) / top).is_dir()):
                     return None
     for top in tops:
         if top in wl_top or top in per_top:
@@ -933,6 +940,9 @@ def diff_from_manifest(
         idx_entries = index_by_top.get(top, {})
 
         if top == SAVES_TOP and top not in wl_top:
+            if not compare_complete and not saves_worlds:
+                # 半解压的存档树不可信，也没有逐世界记录 → 退回慢路径
+                return None
             per_world = _diff_saves(old_root, compare_root, index_by_top, f_hashes,
                         saves_worlds=saves_worlds)
             if per_world is not None:
@@ -954,6 +964,18 @@ def diff_from_manifest(
             elif recorded:
                 src_top = (Path(compare_root) / top
                            if compare_root is not None else None)
+                if not compare_complete:
+                    # 解压还没完成：目录里的文件随时会变多，不能拿它判"包里有什么"。
+                    # 只信导出端记录的内容哈希；不可信就交给慢路径。
+                    if not folder_hash_trusted:
+                        return None
+                    if (not local_top.is_dir()
+                            or folder_hash(local_top) != recorded):
+                        result.modified.append(
+                            Change(Path(top), ChangeKind.MODIFIED,
+                                   is_folder_level=True))
+                    _p(i + 1)
+                    continue
                 fast_same: bool | None = None
                 if (folder_hash_trusted
                         and folder_full_tops is not None
@@ -994,14 +1016,31 @@ def diff_from_manifest(
         folder_only = (not entries) and bool(f_hashes.get(top))
         src_top = (Path(compare_root) / top
                    if compare_root is not None else None)
-        use_actual = bool(src_top is not None and src_top.is_dir()
-                          and pack_files
-                          and any(str(rel).startswith(top + "/")
-                                  for rel in pack_files))
+        # 清单是否漏记了这个目录下真实存在的包内文件？没漏就不必读包内
+        # 文件（以前哪怕清单完整也会把整棵新树再 sha1 一遍，纯浪费）。
+        missing = False
+        if pack_files:
+            for rel in pack_files:
+                rel_s = str(rel).replace("\\", "/").strip("/")
+                if not rel_s.startswith(top + "/"):
+                    continue
+                sub = rel_s[len(top) + 1:]
+                if sub and sub not in entries and rel_s not in idx_entries:
+                    missing = True
+                    break
+        if missing and not compare_complete:
+            # 半解压的树不能当"包里只有这些"：退回慢路径，避免误删。
+            return None
+        use_actual = bool(missing and src_top is not None and src_top.is_dir())
         if use_actual:
-            # 实际更新包里有这个目录：以实际文件为准补齐清单遗漏。
-            new_map = {rel: ("sha1", _hash_file(path, "sha1"))
-                       for rel, path in _walk_rel_files(src_top).items()}
+            # 并集：清单优先，实际树只补清单缺的那部分，绝不用它覆盖清单。
+            new_map = dict(entries)
+            for rel, path in _walk_rel_files(src_top).items():
+                if rel in new_map:
+                    continue
+                digest = _hash_file(path, "sha1")
+                if digest:
+                    new_map[rel] = ("sha1", digest)
         else:
             new_map = dict(entries)
             if folder_only:

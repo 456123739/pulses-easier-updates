@@ -1335,6 +1335,9 @@ class PlayerView(ctk.CTkFrame):
                 pack_tops=set(zip_tops) | index_tops,
                 partial_tops=set(recorded.get("partial_tops") or []),
                 pack_files=pack_files,
+                # 解压线程还在写这棵树：没完整之前不能拿它判"包里有什么"，
+                # 否则还没落盘的文件会被当成删除，玩家本地文件真的会被删。
+                compare_complete=self._extract_done.is_set(),
                 threads=hash_threads, progress=_progress)
             if diff is None:
                 self.ui_post( self._set_hint, "正在解压更新包（清单不完整）…")

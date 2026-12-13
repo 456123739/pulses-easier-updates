@@ -506,6 +506,46 @@ class TestRecordedHashes(_Base):
                 self.assertIsNotNone(fast)
                 self.assertEqual(fast.modified, [])
 
+    def test_half_extracted_tree_never_reports_deletions(self):
+        """桌面端边解压边比对：半棵树不能把清单里的文件判成删除。"""
+        from app.core.differ import diff_from_manifest
+        from app.core.differ import _hash_file
+        old = self.tmp / "old-half"
+        new = self.tmp / "new-half"
+        names = [f"mods/m{i}.jar" for i in range(1, 6)]
+        for name in names:
+            _write(old / name, "SAME")
+            _write(new / name, "SAME")
+        manifest = {name: {"algo": "sha1", "value": _hash_file(new / name, "sha1")}
+                    for name in names}
+        # 包里只有 1 个文件已经落盘，其余仍在解压中
+        partial_root = self.tmp / "partial"
+        _write(partial_root / names[0], "SAME")
+        diff = diff_from_manifest(
+            old, manifest, compare_root=partial_root, whitelist=["mods"],
+            pack_tops={"mods"}, pack_files=set(names), compare_complete=False)
+        self.assertIsNotNone(diff)
+        self.assertEqual(diff.deleted, [], "半解压树不能判删除")
+        self.assertEqual(diff.modified, [], "内容一致不能因为树不完整而报修改")
+        self.assertEqual(diff.added, [])
+
+    def test_incomplete_manifest_with_half_tree_falls_back(self):
+        """清单缺条目 + 树不完整 → 必须返回 None 交给慢路径，而不是猜。"""
+        from app.core.differ import diff_from_manifest
+        old = self.tmp / "old-gap"
+        new = self.tmp / "new-gap"
+        names = ["mods/a.jar", "mods/b.jar"]
+        for name in names:
+            _write(old / name, "SAME")
+            _write(new / name, "SAME")
+        partial_root = self.tmp / "partial-gap"
+        _write(partial_root / "mods" / "a.jar", "SAME")
+        diff = diff_from_manifest(
+            old, {"mods/a.jar": {"algo": "sha1", "value": "x" * 40}},
+            compare_root=partial_root, whitelist=["mods"], pack_tops={"mods"},
+            pack_files=set(names), compare_complete=False)
+        self.assertIsNone(diff)
+
     def test_missing_package_file_in_manifest_is_recovered_from_tree(self):
         """清单只覆盖一部分包内文件时，不能把未覆盖文件判成删除。"""
         from app.core.differ import diff_from_manifest
