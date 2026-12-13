@@ -5,16 +5,26 @@ import Icon from './Icon'
 import type { ChangeGroup } from '@/store/player'
 import styles from './ChangeTree.module.css'
 
+/** 超过这些数量就默认收起/截断：整表一次性铺开会让首帧卡到秒级。 */
+const DEFAULT_COLLAPSE_TOTAL = 800
+const PER_GROUP_CAP = 300
+
 export default function ChangeTree() {
   const groups = usePlayer((s) => s.groups)
   const counts = usePlayer((s) => s.counts)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [expandedAll, setExpandedAll] = useState<Record<string, boolean>>({})
   const [idleOpen, setIdleOpen] = useState(false)
 
   const active = groups.filter((g) => g.items.length > 0)
   const idle = groups.filter((g) => g.items.length === 0)
   const skippedAll = active.filter((g) => g.items.every((i) => i.skipped))
   const shown = active.filter((g) => !g.items.every((i) => i.skipped))
+  const totalItems = shown.reduce((n, g) => n + g.items.length, 0)
+  // 大列表默认收起：用户先看到的是分组与计数，而不是几千行同时上屏。
+  const defaultCollapsed = totalItems > DEFAULT_COLLAPSE_TOTAL
+  const isOpen = (g: ChangeGroup) =>
+    collapsed[g.top] ?? !(defaultCollapsed && g.items.length > PER_GROUP_CAP)
 
   return (
     <div className={`card ${styles.card}`}>
@@ -32,8 +42,11 @@ export default function ChangeTree() {
           <Group
             key={g.top}
             group={g}
-            open={!collapsed[g.top]}
-            onToggle={() => setCollapsed((c) => ({ ...c, [g.top]: !c[g.top] }))}
+            open={isOpen(g)}
+            cap={PER_GROUP_CAP}
+            showAll={Boolean(expandedAll[g.top])}
+            onShowAll={() => setExpandedAll((c) => ({ ...c, [g.top]: true }))}
+            onToggle={() => setCollapsed((c) => ({ ...c, [g.top]: !isOpen(g) }))}
           />
         ))}
 
@@ -60,7 +73,16 @@ export default function ChangeTree() {
                   style={{ overflow: 'hidden' }}
                 >
                   {skippedAll.map((g) => (
-                    <Group key={g.top} group={g} open onToggle={() => {}} dim />
+                    <Group
+                      key={g.top}
+                      group={g}
+                      open
+                      onToggle={() => {}}
+                      dim
+                      cap={PER_GROUP_CAP}
+                      showAll={Boolean(expandedAll[g.top])}
+                      onShowAll={() => setExpandedAll((c) => ({ ...c, [g.top]: true }))}
+                    />
                   ))}
                   {idle.map((g) => (
                     <div key={g.top} className={styles.idleGroup}>
@@ -82,15 +104,23 @@ function Group({
   open,
   onToggle,
   dim,
+  cap = PER_GROUP_CAP,
+  showAll = false,
+  onShowAll,
 }: {
   group: ChangeGroup
   open: boolean
   onToggle: () => void
   dim?: boolean
+  cap?: number
+  showAll?: boolean
+  onShowAll?: () => void
 }) {
+  const hidden = open && !showAll ? Math.max(0, group.items.length - cap) : 0
+  const items = hidden > 0 ? group.items.slice(0, cap) : group.items
   return (
     <div className={styles.group} data-dim={dim}>
-      <button className={styles.groupHead} onClick={onToggle}>
+      <button className={styles.groupHead} data-change-group={group.top} onClick={onToggle}>
         <motion.span
           className={styles.arrow}
           animate={{ rotate: open ? 90 : 0 }}
@@ -120,8 +150,8 @@ function Group({
             transition={{ type: 'spring', stiffness: 360, damping: 34 }}
             style={{ overflow: 'hidden' }}
           >
-            {group.items.map((it) => (
-              <div key={it.path} className={styles.item} data-skipped={it.skipped}>
+            {items.map((it) => (
+              <div key={it.path} className={styles.item} data-change-item data-skipped={it.skipped}>
                 <span className={styles.mark} data-kind={it.kind}>
                   {it.kind === 'added' ? '+' : it.kind === 'modified' ? '~' : '-'}
                 </span>
@@ -133,6 +163,11 @@ function Group({
                 {it.skipped && <span className={styles.skipped}>已跳过</span>}
               </div>
             ))}
+            {hidden > 0 && (
+              <button type="button" className={styles.moreRow} onClick={onShowAll}>
+                展开其余 {hidden} 项（共 {group.items.length} 项）
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
