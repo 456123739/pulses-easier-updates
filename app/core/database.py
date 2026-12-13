@@ -618,12 +618,13 @@ def save_project(project_id: str, data: dict) -> bool:
         return False
     try:
         d.mkdir(parents=True, exist_ok=True)
-        (d / "project.json").write_text(
-            json.dumps(data, ensure_ascii=False, indent=2),
-            encoding="utf-8")
-        return True
     except Exception:  # noqa: BLE001
         return False
+    # 和其它写路径一样走 tmp + 原子替换：直写时并发/崩溃会让读侧拿到半截，
+    # load_project 返回 None 与"项目不存在"完全无法区分。
+    return _atomic_write_text(
+        d / "project.json",
+        json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def load_project(project_id: str) -> dict | None:

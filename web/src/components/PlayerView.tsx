@@ -101,7 +101,11 @@ export default function PlayerView() {
     setHint('正在定位整合包…', 'info')
     try {
       const path = await pickPath('file', '')
-      if (!path) return
+      if (!path) {
+        // 取消选择：状态行不能永远停在"正在定位…"（后端不会为此发任何事件）
+        setHint(pack ? '已取消选择，仍在使用当前整合包' : '先定位整合包，再拖入更新包', 'info')
+        return
+      }
       const res = await invoke<{ state: AppState }>('app.pick_pack', { path })
       if (res.state) {
         setState(res.state)
@@ -121,7 +125,12 @@ export default function PlayerView() {
     setHint('正在读取更新包…', 'info')
     try {
       const path = await pickPath('file', '')
-      if (!path) return
+      if (!path) {
+        setHint(updatePack
+          ? '已取消选择，仍在用当前的更新包'
+          : '拖入或选择 .eapack / .mrpack 更新包', 'info')
+        return
+      }
       await invoke('update.pick', { path })
       setHint(`已导入更新包：${path.split(/[\\/]/).pop()}，正在比对…`, 'info')
       if (pack) await invoke('pack.scan')

@@ -50,8 +50,8 @@ from .mrpack import is_safe_rel_path
 from .apply_rules import (
     is_checked_n,
     normalize_keys,
-    resolve_strategy_for,
-    resolve_strategy_n,
+    normalize_strategies,
+    resolve_strategy_for_n,
 )
 from .transfer import TransferResult
 
@@ -409,7 +409,7 @@ def build_plan(diff, checked, strategies,
 
     # 归一化一次（ContentType 键 → 目录名），循环里不再逐条转换
     checked_n = normalize_keys(checked)
-    strategies_n = normalize_keys(strategies)
+    strategies_n = normalize_strategies(strategies)
 
     for change in diff.added + diff.modified + diff.deleted:
         rel = change.rel_path
@@ -427,7 +427,7 @@ def build_plan(diff, checked, strategies,
             continue
 
         # 逐项策略（如 saves/WorldA）优先，回落顶层
-        strat = resolve_strategy_for(strategies, rel)
+        strat = resolve_strategy_for_n(strategies_n, rel)
 
         # ---- 文件夹级（非白名单） ----
         if change.is_folder_level:
@@ -716,6 +716,7 @@ def execute_plan(
         "applied": 0,
         "deleted": 0,
         "skipped": len(plan.skip),
+        "aborted": False,    # 被用户取消：已做的部分有效，剩下的没做
         "failed": [],
         "moved": 0,          # 瞬时搬运（rename/硬链接）的文件数
         "bytes": 0,          # 真正复制过的字节数
@@ -745,6 +746,22 @@ def execute_plan(
             _log("error", msg + "（本次更新尚未改动任何文件）")
             raise InsufficientSpace(msg)
 
+    def _cancelled() -> bool:
+        """用户按了取消吗？—— 每次搬运/删除循环开头都要问一遍。
+
+        同卷搬运走的是 os.replace（元数据操作，毫秒级），以前整条快路径
+        完全不看 should_abort：玩家在"应用 800/2000"时点取消，进度照旧跑完，
+        界面却报"已中止 + 空报告"，checkpoint 停在 verify、resume 记录还是
+        0/0 —— 玩家无从判断到底改了多少。现在每个循环都查，停下来时如实
+        报告已完成的项。
+        """
+        if should_abort is None:
+            return False
+        try:
+            return bool(should_abort())
+        except Exception:      # noqa: BLE001  取消判断出错不能影响更新
+            return False
+
     cpw = cp_mod.CheckpointWriter(
         old_root, stage="apply",
         new_root=str(new_root or ""))
@@ -753,6 +770,10 @@ def execute_plan(
 
     # 阶段 0：目录级替换（先做，保证整块被替换）
     for rel, strat in replace_list:
+        if _cancelled():
+            report["aborted"] = True
+            _log("warn", "已取消：停止处理剩余目录（已处理的项保留）")
+            break
         if not source.has_dir(rel):
             # 计划里有、来源里没有：绝不能悄悄什么都不做
             _log("error", f"更新源里找不到目录 {rel.as_posix()}")
@@ -791,6 +812,11 @@ def execute_plan(
     batch = 0
     ready_dirs: set[str] = {old_root.as_posix()}
     for rel in copy_list:
+        if _cancelled():
+            report["aborted"] = True
+            _log("warn", "已取消：停止写入剩余文件（已写入的项保留）")
+            cpw.save(force=True)
+            break
         key = rel.as_posix()
         expect_size = int(plan.expect_size.get(key, 0) or 0)
         expect_hash = plan.expect_hash.get(key, "")
@@ -865,6 +891,11 @@ def execute_plan(
 
     # 阶段 2：删除（永久删除）
     for rel in delete_list:
+        if _cancelled():
+            report["aborted"] = True
+            _log("warn", "已取消：停止删除剩余文件（已删除的项保留）")
+            break
+
         def _delete(r=rel) -> bool:
             t = safe_join(old_root, r)
             if t.is_dir():
@@ -889,7 +920,7 @@ def execute_plan(
     # （player_view）执行，校验通过后才由 mark_applied() 写成 applied。
     # 这样"搬运完了但校验途中被强杀"也能在下次启动被发现（旧实现在这里
     # 直接写 applied，scan_checkpoints 会把它当成正常结束静默清掉）。
-    cpw.finish("verify")
+    cpw.finish("apply" if report["aborted"] else "verify")
 
     _log("info",
          f"完成：应用 {report['applied']}，"

@@ -169,6 +169,14 @@ class AppController:
         state = self.snapshot()
         return {"state": state}
 
+    def bind_pack(self, root: Path) -> dict:
+        """把界面切到指定整合包（续传用：记录里的包可能不是当前显示的那个）。
+
+        和 `pick_pack` 的区别只是"路径已经确定"，后续绑定完全一样——
+        界面显示、最近记录、flow 的 pack_root 必须一起改，不能只改一半。
+        """
+        return self._load_pack(Path(root))
+
     def clear_pack(self) -> dict:
         try:
             self.flow.set_pack_root(None)

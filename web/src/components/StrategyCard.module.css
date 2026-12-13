@@ -170,6 +170,11 @@
   gap: 2px;
 }
 
+/* 统一策略的锚点（浮层定位参照物） */
+.unifyAnchor {
+  position: relative;
+}
+
 /* 统一策略的小浮层 */
 .unifyMenu {
   position: absolute;
@@ -180,6 +185,14 @@
   display: grid;
   gap: 2px;
   z-index: 20;
+}
+
+/* `.card`（ui.css）也写了 position:relative，两者都是单个类选择器：
+   打包后谁在后面谁生效（实测 .card 在 40067、这里在 6995，于是浮层被拉回
+   文档流、`bottom:40px` 把它顶到自己的按钮上——想关掉就只能点中"完全匹配"）。
+   这里用双类名提权，别指望打包顺序。 */
+.unifyMenu.unifyMenu {
+  position: absolute;
 }
 
 .unifyItem {

@@ -157,6 +157,10 @@ def compute(path: str | Path, *, curseforge: bool = True,
 # ----------------------------------------------------------------------
 # 缓存：同一个文件反复导出时不重复读盘
 # ----------------------------------------------------------------------
+# 攒够多少条才落一次盘（见 put()：每次落盘都是全量重写）
+CACHE_SAVE_EVERY = 2000
+
+
 class FingerprintCache:
     """`{path: {mtime, size, sha1, sha512, cf}}`，原子写盘。"""
 
@@ -216,7 +220,11 @@ class FingerprintCache:
                                      **{k: v for k, v in asdict(fp).items()
                                         if k != "size"}}
             self._pending += 1
-            if self._pending >= 200:        # 批量落盘：避免 O(n²) 重写
+            # 批量落盘：每次落盘都是"整个字典重新序列化 + 原子替换"，
+            # 10k 条缓存一次 61 ms（27 MB 时 572 ms）。阈值 200 时导出一个
+            # 10k 文件的实例要多花 1.5 s 纯写盘；导出结束会显式 flush()，
+            # 这里只兜住"跑到一半被杀"的情况。
+            if self._pending >= CACHE_SAVE_EVERY:
                 self._pending = 0
                 self._save()
 

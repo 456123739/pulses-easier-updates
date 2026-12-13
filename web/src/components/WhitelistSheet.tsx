@@ -12,21 +12,34 @@ export default function WhitelistSheet() {
   const pushToast = useApp((s) => s.pushToast)
   const [items, setItems] = useState<string[]>([])
   const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (!open || !connected) return
+    setLoadError('')
     invoke<{ whitelist: string[] }>('app.whitelist.get')
       .then((r) => setItems(r?.whitelist ?? []))
-      .catch(() => setItems([]))
-  }, [open, connected])
+      .catch((err: unknown) => {
+        // 读失败曾经被当成"白名单是空的"，用户再点一次保存就把旧条目
+        // 从库里抹掉了。这里明确报错，不许它伪装成空态。
+        setLoadError(err instanceof Error ? err.message : '读取白名单失败')
+      })
+  }, [open, connected, reloadKey])
 
   const save = async (next: string[]) => {
-    setItems(next)
-    if (!connected) return
+    if (!connected || busy) return
+    const prev = items
+    setItems(next)          // 乐观更新，失败必须回滚
+    setBusy(true)
     try {
       await invoke('app.whitelist.set', { items: next })
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : '保存失败', 'error')
+      setItems(prev)        // 不回落的话，下一次保存会把这次失败的删除一起提交
+      pushToast(err instanceof Error ? err.message : '保存失败，已还原', 'error')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -59,13 +72,28 @@ export default function WhitelistSheet() {
             onKeyDown={(e) => e.key === 'Enter' && add()}
             placeholder="目录名，例如 mods"
             style={{ flex: 1 }}
+            disabled={busy}
           />
-          <button className="btn" onClick={add}>
+          <button className="btn" disabled={busy} onClick={add}>
             添加
           </button>
         </div>
+        {loadError && (
+          <div className="t-small" data-level="error">
+            读取失败：{loadError}
+            <button
+              className="btn btn-ghost"
+              style={{ height: 26, marginLeft: 8 }}
+              onClick={() => setReloadKey((v) => v + 1)}
+            >
+              重试
+            </button>
+          </div>
+        )}
         <div style={{ display: 'grid', gap: 6 }}>
-          {items.length === 0 && <div className="t-small">还没有白名单目录。</div>}
+          {!loadError && items.length === 0 && (
+            <div className="t-small">还没有白名单目录。</div>
+          )}
           {items.map((name) => (
             <div
               key={name}
@@ -83,6 +111,7 @@ export default function WhitelistSheet() {
               <button
                 className="btn btn-ghost"
                 style={{ height: 26 }}
+                disabled={busy}
                 onClick={() => void save(items.filter((i) => i !== name))}
               >
                 移除

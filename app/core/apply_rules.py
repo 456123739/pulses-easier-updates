@@ -77,6 +77,25 @@ def resolve_strategy_n(strategies_n: dict, top: str) -> Strategy:
         return Strategy.FULL_MATCH
 
 
+def normalize_strategies(mapping: dict | None) -> dict[str, Strategy]:
+    """
+    归一化键**并**把值统一成 `Strategy` 枚举（逐条变更的热路径用）。
+
+    界面存的是字符串（`Strategy.value`），每条变更判断时都要重新构造一次
+    枚举对象；一次转完，循环里就只剩字典取值 + 枚举比较。
+    """
+    out: dict[str, Strategy] = {}
+    for key, value in normalize_keys(mapping).items():
+        if isinstance(value, Strategy):
+            out[key] = value
+        else:
+            try:
+                out[key] = Strategy(value)
+            except ValueError:
+                out[key] = Strategy.FULL_MATCH
+    return out
+
+
 def is_checked_n(checked_n: dict, top: str, default: bool = False) -> bool:
     """已归一化映射的快速版本（内部热路径用）。"""
     if not checked_n:
@@ -97,21 +116,27 @@ def resolve_strategy_for(strategies: dict | None, rel_path) -> Strategy:
     这种两段式键（开发者端逐项设定的策略），所以先按完整路径找，再按
     「顶层/第二段」找，最后回落到顶层；都没有就按"完全匹配"。
     """
-    norm = normalize_keys(strategies)
-    if not norm:
+    return resolve_strategy_for_n(normalize_keys(strategies), rel_path)
+
+
+def resolve_strategy_for_n(strategies_n: dict | None, rel_path) -> Strategy:
+    """已归一化映射的快速版本（逐条变更的热路径用）。"""
+    if not strategies_n:
         return Strategy.FULL_MATCH
-    parts = Path(rel_path).parts if not isinstance(rel_path, Path) else rel_path.parts
+    parts = (rel_path.parts if isinstance(rel_path, Path)
+             else Path(rel_path).parts)
     if not parts:
         return Strategy.FULL_MATCH
-    candidates: list[str] = []
-    if len(parts) >= 2:
-        candidates.append(parts[0] + "/" + parts[1])
-    candidates.append(parts[0])
     if len(parts) > 2:
-        candidates.insert(0, "/".join(parts))
-    for key in candidates:
-        if key in norm:
-            return resolve_strategy_n(norm, key)
+        key = "/".join(parts)
+        if key in strategies_n:
+            return resolve_strategy_n(strategies_n, key)
+    if len(parts) >= 2:
+        key = parts[0] + "/" + parts[1]
+        if key in strategies_n:
+            return resolve_strategy_n(strategies_n, key)
+    if parts[0] in strategies_n:
+        return resolve_strategy_n(strategies_n, parts[0])
     return Strategy.FULL_MATCH
 
 
@@ -129,11 +154,18 @@ def top_of(rel) -> str:
 def will_skip(change, checked: dict | None, strategies: dict | None,
               checked_default: bool = False) -> bool:
     """这条变更在当前勾选/策略下会被跳过吗？"""
+    return will_skip_n(change, normalize_keys(checked),
+                       normalize_keys(strategies), checked_default)
+
+
+def will_skip_n(change, checked_n: dict | None, strategies_n: dict | None,
+                checked_default: bool = False) -> bool:
+    """已归一化映射的快速版本（逐条变更的热路径用）。"""
     top = top_of(change.rel_path)
-    if not is_checked(checked, top, default=checked_default):
+    if not is_checked_n(checked_n, top, default=checked_default):
         return True
 
-    strat = resolve_strategy_for(strategies, change.rel_path)
+    strat = resolve_strategy_for_n(strategies_n, change.rel_path)
 
     if change.is_folder_level:
         if change.kind == ChangeKind.DELETED:

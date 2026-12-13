@@ -231,5 +231,219 @@ class StopDownloadCase(unittest.TestCase):
 
 
 
+class ResumeRecordCase(ResumePendingCase):
+    def setUp(self):
+        super().setUp()
+        # 续传记录写在 controller.cache_root() 下：测试必须用它自己的目录，
+        # 否则会读到/写到真实用户的缓存（也会和其他用例互相污染）。
+        self.cache = self.tmp / "cache"
+        self.cache.mkdir(parents=True, exist_ok=True)
+        self.ctl.cache_root = lambda: self.cache
+
+    """续传记录的保存期与归属（审查：#1 记录被提前删 / 跨包覆盖）。
+
+    「继续上次更新」= 先 import_update 再扫描。记录如果在 import 时就删了，
+    只要扫描失败（包锁被占 / 更新包被移走 / 磁盘满），玩家的恢复点就永久
+    消失，只能从头重下。
+    """
+
+    def test_import_keeps_resume_until_a_new_plan_exists(self):
+        flow = self.ctl.flow
+        flow.set_pack_root(self.pack)
+        self.api.invoke("update.pick", {"path": str(self.update)})
+        flow.update_zip = self.update
+        flow._done_paths = {"mods/a.jar"}
+        flow.tasks = []
+        flow._write_resume()
+        self.assertIsNotNone(flow.resume_info(), "记录应已写入")
+
+        # 再导入一次（等价于 resume：先 import，再扫描；扫描这次失败）
+        flow.import_update(str(self.update))
+        self.assertIsNotNone(
+            flow.resume_info(),
+            "导入更新包不能顺手删掉续传记录——扫描一失败就再也找不到")
+
+    def test_scan_success_clears_the_stale_record(self):
+        flow = self.ctl.flow
+        flow.set_pack_root(self.pack)
+        flow.update_zip = self.update
+        flow._done_paths = {"mods/a.jar"}
+        flow._write_resume()
+        self.assertIsNotNone(flow.resume_info())
+        # 全新比对成功 = 旧记录过期
+        flow._resume_pending = False
+        flow._clear_resume()
+        self.assertIsNone(flow.resume_info())
+
+    def test_records_are_per_pack(self):
+        flow = self.ctl.flow
+        other = self.tmp / "pack2"
+        w(other / "mods" / "b.jar", "B")
+        flow.set_pack_root(self.pack)
+        flow.update_zip = self.update
+        flow._done_paths = {"mods/a.jar"}
+        flow._write_resume()
+        flow.set_pack_root(other)
+        flow.update_zip = self.update
+        flow._done_paths = {"mods/b.jar", "mods/c.jar"}
+        flow._write_resume()
+
+        cache = self.ctl.cache_root()
+        files = sorted(p.name for p in cache.glob("resume-*.json"))
+        self.assertEqual(len(files), 2, f"两个包应各有一份记录：{files}")
+        flow.set_pack_root(self.pack)
+        data = flow._read_resume()
+        self.assertIsNotNone(data)
+        self.assertEqual(Path(str(data["pack"])).name, self.pack.name)
+        self.assertEqual(data["completed"], ["mods/a.jar"],
+                         "读回来的必须是这个包自己的记录")
+
+    def test_resume_binds_pack_into_the_window(self):
+        flow = self.ctl.flow
+        flow.set_pack_root(self.pack)
+        flow.update_zip = self.update
+        flow._done_paths = set()
+        flow._write_resume()
+        # 模拟"先清空整合包，再点继续上次更新"
+        self.api.invoke("pack.clear", {})
+        self.assertIsNone(self.ctl.snapshot()["pack"])
+        flow.resume()
+        self.assertTrue(wait(lambda: flow.phase in ("scan", "idle"), 20))
+        snap = self.ctl.snapshot()
+        self.assertIsNotNone(snap["pack"],
+                             "续传必须把整合包绑回界面，否则界面显示无包、磁盘却在改它")
+        self.assertEqual(Path(snap["pack"]["path"]).name, self.pack.name)
+
+    def test_resume_write_survives_concurrent_done_marks(self):
+        """下载线程一边 add(pending)、一边写记录：不能把整次写弄失败。"""
+        flow = self.ctl.flow
+        flow.set_pack_root(self.pack)
+        flow.update_zip = self.update
+        flow._done_paths = set()
+        stop = threading.Event()
+        warnings = []
+        flow.bus.log = lambda msg, level="INFO", *a, **k: (
+            warnings.append(msg) if "续传记录写入失败" in str(msg) else None)
+
+        def writer():
+            i = 0
+            while not stop.is_set():
+                flow._write_resume()
+                i += 1
+                if i > 200:
+                    break
+
+        def adder():
+            for i in range(500):
+                flow._done_paths.add(f"mods/m{i}.jar")
+
+        t1 = threading.Thread(target=adder)
+        t2 = threading.Thread(target=writer)
+        t1.start(); t2.start()
+        t1.join(30); stop.set(); t2.join(30)
+        self.assertEqual(warnings, [], f"记录写失败：{warnings[:3]}")
+        data = flow._read_resume()
+        self.assertIsNotNone(data, "记录必须是可读的完整 JSON")
+        self.assertGreater(len(data["completed"]), 400,
+                           "并发写入不能把已完成清单截断")
+
+
+class ApplyCancelCase(ResumePendingCase):
+    """应用阶段取消：不能"报已中止、其实全写完了"（审查 #3/#4）。"""
+
+    def test_execute_plan_stops_between_files(self):
+        from app.core import updater
+        from app.core.differ import Change, DiffResult
+        from app.config import ChangeKind
+        from app.core.updater import PlanSource, SourceLayer
+
+        src = self.tmp / "newsrc"
+        for i in range(30):
+            w(src / f"mods/m{i}.jar", f"N{i}")
+        dst = self.tmp / "dst"
+        dst.mkdir()
+        changes = [Change(Path(f"mods/m{i}.jar"), ChangeKind.ADDED)
+                   for i in range(30)]
+        diff = DiffResult(added=changes)
+        plan = updater.build_plan(diff, {"mods": True},
+                                  {"mods": "完全匹配"},
+                                  source=PlanSource([SourceLayer(src)]))
+        seen = {"n": 0}
+
+        def abort_after_five():
+            seen["n"] += 1
+            return seen["n"] > 12
+
+        report = updater.execute_plan(
+            plan, dst, source=PlanSource([SourceLayer(src)]),
+            should_abort=abort_after_five)
+        self.assertTrue(report["aborted"], "取消必须体现在报告里")
+        self.assertLess(report["applied"], 30, "取消之后不该继续写剩下的文件")
+        self.assertGreater(report["applied"], 0, "取消前已写的项要如实计数")
+
+    def test_cancel_during_scan_does_not_auto_start_download(self):
+        flow = self.ctl.flow
+        calls = {"apply": 0}
+
+        def fake_scan():
+            flow.diff = None          # 交给下面的分支判断
+            flow._resume_pending = True
+            flow.diff = _empty_diff()
+
+        def fake_prepare():
+            calls["apply"] += 1
+            return 0
+
+        flow._scan_once_worker = fake_scan
+        flow._prepare_apply = fake_prepare
+        flow.abort()
+        flow._run_flow_worker("scan")
+        self.assertEqual(calls["apply"], 0,
+                         "扫描期间点了取消，跑完不能自动开始下载")
+        self.assertEqual(flow.phase, "idle")
+
+
+def _empty_diff():
+    from app.core.differ import DiffResult
+    return DiffResult()
+
+
+class RetryAsyncCase(ResumePendingCase):
+    """「重试」不能堵住界面桥（审查 #2）。"""
+
+    def test_retry_returns_immediately_and_is_guarded(self):
+        from app.core.downloader import DownloadTask
+
+        flow = self.ctl.flow
+        task = DownloadTask(rel_path="mods/a.jar",
+                            urls=["http://127.0.0.1:9/x"], sha1="",
+                            file_size=1)
+        flow.tasks = [task]
+        flow.update_zip = self.update
+        started = threading.Event()
+
+        class SlowEngine:
+            def download_files(self, tasks, target_dir, threads=None,
+                               progress=None, log=None, byte_progress=None,
+                               should_abort=None, on_file_done=None, **_kw):
+                started.set()
+                time.sleep(0.8)
+                return [DownloadResult(tasks[0], False, None, "仍然失败")]
+
+        self.ctl.engine = lambda: SlowEngine()
+        t0 = time.monotonic()
+        res = flow.retry("mods/a.jar")
+        elapsed = time.monotonic() - t0
+        self.assertTrue(res.get("started"))
+        self.assertLess(elapsed, 0.4,
+                        f"retry 必须立刻返回（实测 {elapsed*1000:.0f} ms）")
+        self.assertTrue(started.wait(5))
+        self.assertIn("mods/a.jar", flow.snapshot()["retrying"],
+                      "重试中要能在状态里看到（界面据此禁用按钮）")
+        with self.assertRaises(Exception):
+            flow.retry("mods/a.jar")      # 同一个文件不许并发重试
+        self.assertTrue(wait(lambda: "mods/a.jar" not in flow.snapshot()["retrying"], 10))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import mmap
 import os
 import struct
 import zipfile
@@ -132,19 +133,38 @@ def _jar_local(all_data: bytes, off: int, comp_size: int):
     return flag, method, header, comp, end
 
 
-def jar_encode(path: Path) -> bytes | None:
+def jar_encode(path: Path, *, with_sha1: bool = False):
     """
     把 jar 的 deflate 外壳剥掉，只存每个 entry 的 raw 数据 + 原始头部。
 
     还原时用 zlib level 6 重压；**每个 entry 都必须在导出时验证能逐字节
     复现**，任何一个不能（不同的 zlib 版本/参数、加密、非 deflate 方法）
     就整包 fallback 返回 None，绝不写入"可能还原不回去"的变换。
+
+    `with_sha1=True` 时返回 `(blob, sha1)`：这里本来就把整个 jar 读进来了，
+    顺手算掉逻辑 sha1，调用方不用再 `read_bytes()` 读第三遍（实测 65.8 MB
+    的 tacz jar 因此少读 66 MB，峰值 RSS 少一份）。
+
+    读文件用 mmap：`read_bytes()` 会把整个 jar 复制进堆，加上输出缓冲，
+    一个 65.8 MB 的包峰值到过 303 MB（4.6×）；映射只占虚拟地址，少一份拷贝。
     """
     path = Path(path)
+    handle = None
     try:
         if path.stat().st_size > MAX_JAR_SIZE:
             return None
-        all_data = path.read_bytes()
+        try:
+            handle = open(path, "rb")
+            all_data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+            if not all_data.size():
+                raise OSError("空文件无法映射")
+        except (OSError, ValueError):
+            # 空文件 / 不支持映射的存储：退回整读，行为一致
+            if handle is not None:
+                handle.close()
+                handle = None
+            all_data = path.read_bytes()
+        sha1 = _sha1(all_data) if with_sha1 else ""
         with zipfile.ZipFile(path) as zf:
             infos = zf.infolist()
             if not infos:
@@ -175,9 +195,15 @@ def jar_encode(path: Path) -> bytes | None:
                 out += bytes([method]) + struct.pack(">I", len(raw)) + raw
             tail = all_data[prev_end:]
             out += struct.pack(">I", len(tail)) + tail
-            return bytes(out)
+            return (bytes(out), sha1) if with_sha1 else bytes(out)
     except Exception:                                   # noqa: BLE001
         return None
+    finally:
+        try:
+            if handle is not None:
+                handle.close()          # 关闭映射的文件句柄
+        except Exception:               # noqa: BLE001, S110
+            pass
 
 
 def jar_decode(blob: bytes) -> bytes:
@@ -396,12 +422,12 @@ class ContainerWriter:
             transform = None                       # 变换失败 → 原样存
         if transform is None and self._jar_transform \
                 and name.lower().endswith(".jar"):
-            blob = jar_encode(src)
-            if blob is not None:
-                data = src.read_bytes()
-                self.add_transformed(name, blob, logical_size=len(data),
-                                     logical_sha1=_sha1(data),
-                                     transform="jar")
+            encoded = jar_encode(src, with_sha1=True)
+            if encoded is not None:
+                blob, sha1 = encoded
+                self.add_transformed(name, blob,
+                                      logical_size=src.stat().st_size,
+                                      logical_sha1=sha1, transform="jar")
                 return
         # 普通文件：分块读，避免大文件一次性进内存
         try:

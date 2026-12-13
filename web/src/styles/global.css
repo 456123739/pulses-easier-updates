@@ -108,6 +108,14 @@ img {
 }
 
 /* ---- Markdown 渲染（更新日志抽屉 / 编辑器预览共用） ---- */
+/* 正文里的长 URL / 长哈希不会自己换行：抽屉是 overflow:auto，那一行会
+   直接冲出右边缘被裁掉，后半句读不到（代码块早就 break-word，段落漏了）。
+   `anywhere` 而不是 `break-word`：它同时把 min-content 宽度压下来，
+   否则 flex/grid 子项仍按整串算宽度、照样撑破。 */
+.md-preview {
+  overflow-wrap: anywhere;
+}
+
 .md-preview .md-li {
   display: flex;
   gap: 8px;

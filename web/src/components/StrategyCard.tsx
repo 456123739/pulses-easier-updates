@@ -33,6 +33,8 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, busy
   const [showDisabled, setShowDisabled] = useState(false)
   const [showUnchanged, setShowUnchanged] = useState(false)
   const [unifyOpen, setUnifyOpen] = useState(false)
+  const unifyBtnRef = useRef<HTMLButtonElement | null>(null)
+  const unifyMenuRef = useRef<HTMLDivElement | null>(null)
   const [draft, setDraft] = useState<Record<string, string>>({})
   const connected = useApp((s) => s.connected)
   const pushToast = useApp((s) => s.pushToast)
@@ -65,6 +67,35 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, busy
       return next
     })
   }
+
+  // 浮层必须能"什么都不选"地关掉：点别处、按 Esc、再点一次按钮都算。
+  // 以前它被 CSS 拉回文档流压住了自己的按钮，玩家想关门就只能点到
+  // 第一个选项——等于被迫把全部条目的策略改掉。
+  useEffect(() => {
+    if (!unifyOpen) return
+    const inside = (node: EventTarget | null) =>
+      Boolean(node instanceof Node
+        && (unifyMenuRef.current?.contains(node) || unifyBtnRef.current?.contains(node)))
+    const onPointerDown = (e: PointerEvent) => {
+      if (!inside(e.target)) setUnifyOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setUnifyOpen(false)
+        unifyBtnRef.current?.focus()
+      }
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown)
+    const id = requestAnimationFrame(() => {
+      unifyMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    })
+    return () => {
+      cancelAnimationFrame(id)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [unifyOpen])
 
   const signature = data.map((r) => `${r.name}:${r.current}`).join('|')
   useEffect(() => {
@@ -159,26 +190,45 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, busy
 
       {!compact && (
         <div className={styles.foot}>
-          <div style={{ position: 'relative' }}>
+          <div className={styles.unifyAnchor}>
             <button
+              ref={unifyBtnRef}
               className="btn"
               style={{ height: 32, padding: '0 16px' }}
               onClick={() => setUnifyOpen((v) => !v)}
               disabled={enabled.length === 0}
+              aria-haspopup="menu"
+              aria-expanded={unifyOpen}
             >
               统一策略
             </button>
             <AnimatePresence>
               {unifyOpen && (
                 <motion.div
+                  ref={unifyMenuRef}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 4 }}
                   transition={{ duration: 0.16, ease: [0.25, 0.8, 0.35, 1] }}
                   className={`card ${styles.unifyMenu}`}
+                  role="menu"
+                  aria-label="把参与更新的条目统一设为"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation()
+                      setUnifyOpen(false)
+                      unifyBtnRef.current?.focus()
+                    }
+                  }}
                 >
                   {unifyOptions.map((s) => (
-                    <button key={s} className={styles.unifyItem} onClick={() => void unify(s)}>
+                    <button
+                      key={s}
+                      className={styles.unifyItem}
+                      role="menuitem"
+                      title={STRATEGY_HELP[s] ?? s}
+                      onClick={() => void unify(s)}
+                    >
                       {s}
                     </button>
                   ))}
@@ -213,7 +263,8 @@ function Section({
 }) {
   return (
     <div className={styles.section}>
-      <button className={styles.sectionHead} onClick={onToggle} data-open={open}>
+      <button className={styles.sectionHead} onClick={onToggle} data-open={open}
+        aria-expanded={open}>
         <motion.span
           className={styles.arrow}
           animate={{ rotate: open ? 90 : 0 }}
@@ -264,6 +315,7 @@ function Row({
         onClick={() => onToggle(row.name)}
         title={row.display}
         disabled={row.locked || busy}
+        aria-pressed={Boolean(row.checked)}
       >
         <span className={styles.nameText}>
           <Icon name={row.isFile ? 'file' : 'folder'} size={13} className={styles.rowIcon} />
@@ -279,6 +331,7 @@ function Row({
               className="chip"
               title={STRATEGY_HELP[s] ?? s}
               data-on={(current ?? row.current) === s}
+              aria-pressed={(current ?? row.current) === s}
               disabled={row.locked || busy}
               onClick={() => onStrategy(row.name, s)}
             >

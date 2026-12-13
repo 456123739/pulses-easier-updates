@@ -15,6 +15,7 @@ export default function PendingSheet() {
   // 选择器不能返回新数组：zustand 用 Object.is 比较，每次新引用会打穿渲染
   const pending = raw ?? EMPTY_PENDING
   const pushToast = useApp((s) => s.pushToast)
+  const retrying = useApp((s) => s.state?.flow?.retrying)
   const [busy, setBusy] = useState<string | null>(null)
 
   const retry = async (path: string) => {
@@ -70,11 +71,11 @@ export default function PendingSheet() {
               </div>
               <button
                 className="btn"
-                disabled={busy === p.path}
+                disabled={busy === p.path || Boolean(retrying?.includes(p.path))}
                 onClick={() => void retry(p.path)}
                 style={{ flex: '0 0 auto' }}
               >
-                {busy === p.path ? '重试中…' : '重试'}
+                {busy === p.path || retrying?.includes(p.path) ? '重试中…' : '重试'}
               </button>
             </div>
           ))}

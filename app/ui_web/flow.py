@@ -16,6 +16,7 @@ Tk 界面那套流程（player_view.py，约 3000 行）把"流程"和"控件"�
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -35,7 +36,8 @@ from ..core import checkpoint as checkpoint_mod
 from ..core import downloader as downloader_mod
 from ..core import pack_lock, pack_watch
 from ..core.apply_rules import is_checked as _rule_is_checked
-from ..core.apply_rules import resolve_strategy, will_skip
+from ..core.apply_rules import (normalize_keys, normalize_strategies,
+                                 resolve_strategy, will_skip, will_skip_n)
 from ..core.differ import DiffResult, diff_from_manifest, diff_packs_parallel
 from ..core.downloader import DownloadTask
 from ..core.mrpack import (is_reserved_root_name, locate_content_root,
@@ -106,6 +108,10 @@ def _merge_index_changes(diff, root: Path, content_root: Path,
             continue
 
 
+# 旧版（全局单文件）续传记录名：只用于读取/清理迁移
+RESUME_LEGACY_NAME = "resume.json"
+
+
 class Flow:
     """一次更新会话的全部状态。同一个实例串行执行，不并发。"""
 
@@ -147,10 +153,17 @@ class Flow:
         self._rescan_pending = False
         self._last_poll = 0.0
         self._resume_pending = False
+        # 正在后台重试的路径（补入窗口逐条「重试」用）
+        self._retrying: set[str] = set()
+        # 「取消」的序号：用来分清"上一轮留下的中止标志"和"玩家刚点的取消"
+        self._abort_seq = 0
+        self._run_abort_seq = 0
         self._done_paths: set[str] = set()
         # 用户在失败提示中选择「放弃」的路径：本次应用跳过，不能再次自动下载。
         self._given_up: set[str] = set()
         self._expected_hashes: dict[str, str] = {}
+        # 变更列表缓存：见 _view()
+        self._view_cache: tuple | None = None
 
     # ------------------------------------------------------------------
     # 状态
@@ -191,6 +204,8 @@ class Flow:
         self._index_tops = set()
         self._index_root_files = set()
         self._expected_hashes = {}
+        self._view_cache = None
+        self._retrying.clear()
         self._abort.clear()
         self._pause_done.clear()
         self._pause_choice = "continue"
@@ -201,14 +216,14 @@ class Flow:
 
     def snapshot(self) -> dict:
         with self._lock:
+            groups, counts, per_top = self._view()
             return {
                 "phase": self.phase,
                 "update": dict(self.update_info) if self.update_info else None,
                 "strategies": self.strategy_rows(),
-                "groups": group_changes(self._effective_diff(), self.strategies,
-                                        self.checked),
-                "counts": counts_of(self._effective_diff()),
-                "changeCounts": change_counts(self._effective_diff()),
+                "groups": groups,
+                "counts": counts,
+                "changeCounts": per_top,
                 "tasks": len(self.tasks),
                 "done": sum(1 for r in self.results if getattr(r, "ok", False)),
                 "pending": list(self.pending),
@@ -217,7 +232,35 @@ class Flow:
                 "changelog": bool(self.changelog),
                 "resume": self.resume_info(),
                 "paused": dict(self.paused) if self.paused else None,
+                "retrying": sorted(self._retrying),
             }
+
+    def _view(self) -> tuple[list[dict], dict, dict]:
+        """变更列表 / 计数（带缓存，返回只读数据）。
+
+        `snapshot()` 在一次更新里会被调十几次，但阶段切换并不改变差异
+        内容：5000 项差异重建一次 `groups` 要 60+ ms、序列化后 0.5 MB。
+        这里按「差异对象身份 + 放弃列表 + 策略 + 勾选」判断能否复用上次
+        结果——只比较几个小 dict，命中时零成本。
+        """
+        raw = self.diff
+        given_up = frozenset(self._given_up)
+        strategies = dict(self.strategies)
+        checked = dict(self.checked)
+        cache = self._view_cache
+        if (cache is not None
+                and cache[0] is raw
+                and cache[1] == given_up
+                and cache[2] == strategies
+                and cache[3] == checked):
+            return cache[4], cache[5], cache[6]
+        diff = self._effective_diff()
+        groups = group_changes(diff, strategies, checked)
+        counts = counts_of(diff)
+        per_top = change_counts(diff)
+        self._view_cache = (raw, given_up, strategies, checked,
+                            groups, counts, per_top)
+        return groups, counts, per_top
 
     def strategy_rows(self) -> list[dict]:
         rows = []
@@ -264,11 +307,12 @@ class Flow:
         with self._lock:
             if self._transition_busy():
                 raise FlowError("更新流程进行中，暂时不能更换更新包")
-            owner = self.pack_root
             self._reset_update_state_locked()
             self.update_zip = path
             self.pack_kind = kind
-        self._clear_resume(owner=owner)
+        # 这里**不能**删续传记录：`resume()` 正是先 import_update 再扫描，
+        # 万一扫描失败（包锁被占 / 更新包被移走 / 磁盘满），记录就永久没了，
+        # "继续上次更新"只能从头重下。改为新计划真正建立时（扫描成功）再清。
         self._finish_update_reset()
 
         info = {"path": str(path), "name": path.name,
@@ -404,6 +448,7 @@ class Flow:
         self._run_flow_worker("scan")
 
     def _run_flow_worker(self, phase: str) -> None:
+        self._run_abort_seq = self._abort_seq
         while True:
             if phase == "scan":
                 self._scan_once_worker()
@@ -412,6 +457,14 @@ class Flow:
                 if not self._resume_pending:
                     return
                 self._resume_pending = False
+                if self._abort.is_set():
+                    # 「继续上次更新」在扫描阶段被取消：不能再自动进下载，
+                    # 否则玩家点的取消会被静默丢弃（界面还显示下载中）。
+                    self._abort.clear()
+                    self.phase = PHASE_IDLE
+                    self.bus.log("已取消（尚未开始下载）", "WARNING")
+                    self.controller.push_state()
+                    return
                 self._prepare_apply()
                 phase = "apply"
                 continue
@@ -577,6 +630,10 @@ class Flow:
             self.diff = diff
             if self.pack_root is not None:
                 self._snapshot = pack_lock.snapshot(self.pack_root)
+            if not self._resume_pending:
+                # 这是一次全新的比对：旧的续传记录已经过期，留着只会让
+                # 界面一直显示"继续上次更新"，点进去还是上一包的内容。
+                self._clear_resume()
             self._build_tables(content_root)
             self.bus.progress("scan", "比对完成", 1.0)
             self.phase = PHASE_IDLE
@@ -748,7 +805,9 @@ class Flow:
             raise FlowError("请先比对")
         self.error = None
         self.report = {}
-        # 上一次「取消」可能把中止标志留在 set 状态：不清掉的话这次一开始就中止
+        # 上一轮遗留的中止标志可以清：点「写入更新」本身就是"重新开始"的
+        # 明确动作。真正需要拦住的是"扫描期间点了取消，扫完却自动接着下载"，
+        # 那道判断在 _run_flow_worker 里（它有上下文，知道这次是不是续传）。
         self._abort.clear()
         if not self._done_paths:
             self._done_paths = set()
@@ -769,12 +828,14 @@ class Flow:
         self._run_flow_worker("apply")
 
     def _apply_once_worker(self) -> None:
+        root: Path | None = None
+        baseline_fresh = False
         try:
             root = self.pack_root
             if not self._acquire_lock("更新"):
                 return
             # 扫描之后整合包被别的程序改过 → 计划已经作废，宁可停下也不覆盖
-            if root is not None and self._snapshot is not None:
+            if root is not None and self._snapshot is not None and not baseline_fresh:
                 changed = pack_lock.guard(self._snapshot, root)
                 if changed:
                     choice = self._pause_for(changed, "start")
@@ -854,10 +915,21 @@ class Flow:
                 log=lambda level, msg: self.bus.log(msg, level.upper()),
                 progress=_on_progress, on_step=_on_step,
                 should_abort=self._abort.is_set)
-            if self._abort.is_set():
+            if self._abort.is_set() or report.get("aborted"):
+                # 中止是"做了一半"的状态：已写入的项保留、剩余项留在续传
+                # 记录里，报告要如实说清楚写了多少（以前这里 report 是空的，
+                # 界面上只剩一句"更新已中止"，玩家不知道磁盘改成了什么样）。
+                applied = int(report.get("applied", 0) or 0)
+                deleted = int(report.get("deleted", 0) or 0)
                 self.phase = PHASE_IDLE
+                self.report = {"applied": applied, "deleted": deleted,
+                               "failed": 0, "aborted": True}
+                self._write_resume()
                 self._abort.clear()
-                self.bus.log("更新已中止", "WARNING")
+                self.bus.progress("apply", "", 0.0)
+                self.bus.log(
+                    f"更新已中止：已应用 {applied} 项、删除 {deleted} 项，"
+                    f"剩余项已保留在续传记录里", "WARNING")
                 if not self._rescan_pending:
                     self.controller.push_state()
                 return
@@ -893,6 +965,7 @@ class Flow:
             self.controller.refresh_pack()
             if root is not None:
                 self._snapshot = pack_lock.snapshot(root)
+                baseline_fresh = True
         except Exception as exc:                            # noqa: BLE001
             self.phase = PHASE_IDLE
             self.error = str(exc)
@@ -900,14 +973,76 @@ class Flow:
         finally:
             self.paused = None
             self._release_lock()
+            if root is not None and self._snapshot is not None:
+                # 无论成功还是失败，都要把"我们刚写过什么"记成新基线：
+                # 失败后点重试时若还拿旧的快照比对，会把 Easier 自己刚写的
+                # 文件报成"整合包被外部修改"，玩家以为是别人动了他的包。
+                try:
+                    self._snapshot = pack_lock.snapshot(root)
+                except Exception:                          # noqa: BLE001, S110
+                    pass
             if not self._rescan_pending:
                 self.controller.push_state()
 
     # ------------------------------------------------------------------
     # 续传
     # ------------------------------------------------------------------
-    def _resume_file(self) -> Path:
-        return self.controller.cache_root() / "resume.json"
+    def _resume_file(self, pack: Path | None = None) -> Path:
+        """续传记录按整合包分文件（旧版是全局 `resume.json`）。
+
+        全局单文件时，更新 B 包会把 A 包的中断记录整片覆盖——而"继续上次
+        更新"只能读这一条记录，等于悄悄弄丢玩家的恢复点。按包路径哈希分
+        文件之后，两个包各记各的；旧文件仍能读（迁移用）。
+        """
+        cache = self.controller.cache_root()
+        target = pack if pack is not None else self.pack_root
+        if target is None:
+            return cache / RESUME_LEGACY_NAME
+        return cache / f"resume-{self._root_key(target)}.json"
+
+    def _root_key(self, root: Path) -> str:
+        try:
+            raw = str(Path(root).resolve())
+        except OSError:
+            raw = str(root)
+        return hashlib.sha1(raw.lower().encode("utf-8")).hexdigest()[:16]
+
+    def _resume_candidates(self) -> list[Path]:
+        """可读的续传记录：当前包的优先，再看旧版全局文件。
+
+        没有绑定整合包时（刚启动），把缓存目录里所有记录按修改时间从新到
+        旧排一遍，取第一条有效的——记录里自带包路径，读出来再去绑定。
+        """
+        cache = self.controller.cache_root()
+        out: list[Path] = []
+        if self.pack_root is not None:
+            out.append(self._resume_file())
+        legacy = cache / RESUME_LEGACY_NAME
+        if legacy.is_file():
+            out.append(legacy)
+        if self.pack_root is None:
+            found = sorted(cache.glob("resume-*.json"),
+                           key=lambda p: p.stat().st_mtime if p.is_file() else 0,
+                           reverse=True)
+            out = found + out
+            # 顺手清掉"包已经被删/更新包没了"的记录：按包分文件之后，
+            # 这些废记录会一直堆在缓存目录里（旧版只有一个文件，堆不起来）。
+            self._prune_resume(found)
+        return list(dict.fromkeys(out))
+
+    def _prune_resume(self, paths: list[Path]) -> None:
+        for path in paths:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                pack = str((data or {}).get("pack") or "").strip()
+                if pack and not Path(pack).is_dir():
+                    path.unlink(missing_ok=True)
+            except Exception:                              # noqa: BLE001
+                # 半截 JSON：留着也没用，"继续上次更新"还会一直挂着
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def _same_root(self, left: Path | None, right: Path | None) -> bool:
         if left is None or right is None:
@@ -918,15 +1053,26 @@ class Flow:
             return Path(left) == Path(right)
 
     def _read_resume(self) -> dict | None:
+        for path in self._resume_candidates():
+            data = self._read_resume_file(path)
+            if data is not None:
+                return data
+        return None
+
+    def _read_resume_file(self, path: Path) -> dict | None:
         try:
-            path = self._resume_file()
             if not path.is_file():
                 return None
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 return None
-            pack = Path(str(data.get("pack") or ""))
-            update = Path(str(data.get("update") or ""))
+            raw_pack = str(data.get("pack") or "").strip()
+            raw_update = str(data.get("update") or "").strip()
+            # `Path("")` 就是 "."：空字段会被当成"当前目录"，这里必须挡掉
+            if not raw_pack or not raw_update:
+                return None
+            pack = Path(raw_pack)
+            update = Path(raw_update)
             if not update.is_file() or not pack.is_dir():
                 return None
             if self.pack_root is not None and not self._same_root(self.pack_root, pack):
@@ -945,12 +1091,18 @@ class Flow:
 
     def _write_resume(self) -> None:
         try:
+            # `_done_paths` 由多个下载线程 `add()`：排序必须发生在锁内，
+            # 否则 `sorted()` 撞上并发的 set 改动会抛 "Set changed size
+            # during iteration"，整次记录写失败（异常被吞，只剩一条 WARNING），
+            # 盘上的"已完成"清单就永远停在旧值上。
+            with self._resume_lock:
+                completed = sorted(self._done_paths)
             payload = {
                 "update": str(self.update_zip or ""),
                 "pack": str(self.pack_root or ""),
                 "strategies": dict(self.strategies),
                 "checked": dict(self.checked),
-                "completed": sorted(self._done_paths),
+                "completed": completed,
                 "given_up": sorted(self._given_up),
                 "total": len(self.tasks),
             }
@@ -966,17 +1118,25 @@ class Flow:
             self.bus.log(f"续传记录写入失败：{exc}", "WARNING")
 
     def _clear_resume(self, owner: Path | None = None) -> None:
-        try:
-            path = self._resume_file()
-            if not path.is_file():
-                return
-            data = json.loads(path.read_text(encoding="utf-8"))
-            recorded = Path(str(data.get("pack") or ""))
-            target = owner if owner is not None else self.pack_root
-            if target is None or self._same_root(recorded, target):
-                path.unlink(missing_ok=True)
-        except Exception:                                  # noqa: BLE001, S110
-            pass
+        """删掉这个整合包的续传记录（别的包的不动）。"""
+        target = owner if owner is not None else self.pack_root
+        paths = [self._resume_file(target)]
+        if target is not None:
+            paths.append(self._resume_file(None))       # 旧版全局文件
+        for path in dict.fromkeys(paths):
+            try:
+                if not path.is_file():
+                    continue
+                data = json.loads(path.read_text(encoding="utf-8"))
+                recorded = Path(str(data.get("pack") or ""))
+                if target is None or self._same_root(recorded, target):
+                    path.unlink(missing_ok=True)
+            except Exception:                          # noqa: BLE001
+                # 坏记录（半截 JSON）删不掉的话，"继续上次更新"永远挂在那儿
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def resume(self) -> dict:
         """继续上次没做完的更新：恢复策略/勾选，重新比对后自动应用。"""
@@ -986,10 +1146,10 @@ class Flow:
         if data is None:
             raise FlowError("没有可继续的更新，或记录不属于当前整合包")
         resume_root = Path(str(data.get("pack") or ""))
-        if self.pack_root is None:
-            self.pack_root = resume_root
-        elif not self._same_root(self.pack_root, resume_root):
-            raise FlowError("续传记录属于另一个整合包")
+        # 一律走控制器绑定：只改 self.pack_root 的话，界面可能还显示"没有
+        # 整合包"（或显示着另一个包），而磁盘上改的却是记录里这个包——
+        # 玩家看不到自己在动哪个实例。（同路径时内部是幂等的。）
+        self.controller.bind_pack(resume_root)
         self.import_update(data.get("update") or "")
         self.strategies.update(data.get("strategies") or {})
         self.checked.update(data.get("checked") or {})
@@ -1033,28 +1193,55 @@ class Flow:
         return self.snapshot()
 
     def retry(self, rel_path: str) -> dict:
-        """重下单个失败文件（补入窗口用）。"""
+        """重下单个失败文件（补入窗口用）——立刻返回，下载丢给后台线程。
+
+        以前这里是同步下载：`Api.invoke` 全程持着全局锁，于是点一个慢文件的
+        「重试」会把整个界面桥堵住（实测 `update.abort` 排队 2.6 s，时长等于
+        这个文件的下载时间，没有上限），而且 `should_abort` 恒 False，连取消
+        都停不下来。现在只做校验+登记，真正的下载在 worker 里跑。
+        """
         if self.busy():
             raise FlowError("正在处理中")
-        task = next((t for t in self.tasks if t.rel_path == rel_path), None)
+        rel_key = str(rel_path).replace("\\", "/")
+        task = next((t for t in self.tasks
+                     if str(t.rel_path).replace("\\", "/") == rel_key), None)
         if task is None:
             raise FlowError("没有这个文件的下载任务")
-        cache = self.controller.cache_root()
-        engine = self.controller.engine()
-        results = engine.download_files(
-            [task], target_dir=cache, threads=1,
-            log=lambda level, msg: self.bus.log(msg, level.upper()),
-            byte_progress=lambda rel, got, total: self.bus.emit(
-                "bytes", {"key": rel, "done": got, "total": total}),
-            should_abort=lambda: False)
-        ok = bool(results) and getattr(results[0], "ok", False)
-        if ok:
-            self.pending = [p for p in self.pending if p.get("path") != rel_path]
-            self.bus.log(f"已补入 {rel_path}", "SUCCESS")
-        else:
-            self.bus.log(f"{rel_path} 仍然失败", "ERROR")
-        self.controller.push_state()
-        return {"ok": ok, "pending": list(self.pending)}
+        with self._lock:
+            if rel_key in self._retrying:
+                raise FlowError("这个文件正在重试中")
+            self._retrying.add(rel_key)
+        self.bus.log(f"正在重试 {rel_key}…", "INFO")
+        threading.Thread(target=self._retry_worker, args=(task, rel_key),
+                         daemon=True).start()
+        return {"started": True, "pending": list(self.pending)}
+
+    def _retry_worker(self, task, rel_key: str) -> None:
+        try:
+            cache = self.controller.cache_root()
+            engine = self.controller.engine()
+            results = engine.download_files(
+                [task], target_dir=cache, threads=1,
+                log=lambda level, msg: self.bus.log(msg, level.upper()),
+                byte_progress=lambda rel, got, total: self.bus.emit(
+                    "bytes", {"key": rel, "done": got, "total": total}),
+                should_abort=self._abort.is_set)
+            ok = bool(results) and getattr(results[0], "ok", False)
+            if ok:
+                self.pending = [p for p in self.pending
+                                if str(p.get("path") or "").replace("\\", "/")
+                                != rel_key]
+                self.bus.log(f"已补入 {rel_key}", "SUCCESS")
+            elif self._abort.is_set():
+                self.bus.log(f"已停止重试 {rel_key}", "WARNING")
+            else:
+                self.bus.log(f"{rel_key} 仍然失败", "ERROR")
+        except Exception as exc:                            # noqa: BLE001
+            self.bus.log(f"重试失败：{exc}", "ERROR")
+        finally:
+            with self._lock:
+                self._retrying.discard(rel_key)
+            self.controller.push_state()
 
     def _note_done(self, task) -> None:
         rel = getattr(task, "rel_path", "")
@@ -1179,8 +1366,14 @@ class Flow:
         return {"ok": True}
 
     def abort(self) -> dict:
+        with self._lock:
+            self._abort_seq += 1
+            scanning = self.phase == PHASE_SCAN
         self._abort.set()
-        self.bus.log("已请求中止", "WARNING")
+        # 比对（解压 + 逐文件哈希）没有细粒度中断点，说清楚比假装立刻停好：
+        # 以前统一提示"已请求中止"，玩家看到进度条还在跑会以为按钮没生效。
+        self.bus.log("已请求中止（比对会在本轮结束后停下）" if scanning
+                     else "已请求中止", "WARNING")
         return {"ok": True}
 
     # ------------------------------------------------------------------
@@ -1223,6 +1416,10 @@ def group_changes(diff: DiffResult | None, strategies: dict,
     if diff is None:
         return []
     buckets: dict[str, dict] = {}
+    smart_by_top: dict[str, bool] = {}
+    # 归一化只做一次：逐条变更再各归一化一遍，5000 项就是 5000 次无用遍历
+    strategies_n = normalize_strategies(strategies)
+    checked_n = normalize_keys(checked) if checked is not None else None
 
     def bucket(top: str) -> dict:
         if top not in buckets:
@@ -1239,9 +1436,15 @@ def group_changes(diff: DiffResult | None, strategies: dict,
                 continue
             top = rel.parts[0]
             b = bucket(top)
-            smart = strategies.get(top) == Strategy.SMART_EXCLUDE.value
-            skip = (will_skip(ch, checked, strategies, checked_default=True)
-                    if checked is not None else False)
+            smart = smart_by_top.get(top)
+            if smart is None:
+                # 「智能剔除」是顶层策略，逐项重算一次 .get + 枚举比较纯浪费
+                smart = smart_by_top[top] = (
+                    strategies_n.get(top) == Strategy.SMART_EXCLUDE)
+            skip = (will_skip_n(ch, checked_n, strategies_n, True)
+                    if checked_n is not None else False)
+            # 逐项标记保留（界面/测试都按"这个文件属于智能剔除"来读），
+            # 组级 smartExcluded > 0 时右栏直接显示“智能剔除”标签。
             b["items"].append({"path": rel.as_posix(), "kind": kind,
                                "smartExcluded": smart, "skipped": skip})
             b["counts"][kind] += 1

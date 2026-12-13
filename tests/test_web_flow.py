@@ -392,5 +392,93 @@ class WebFlowCase(unittest.TestCase):
         self.assertEqual((self.inst / "mods" / "old.jar").read_text(), "NEW")
 
 
+class SnapshotCacheCase(unittest.TestCase):
+    """`Flow.snapshot()` 的变更列表缓存。
+
+    阶段切换会反复取快照，但差异内容没变：5000 项差异重建一次列表要
+    几十毫秒（还要序列化 0.5 MB 传回界面）。缓存必须只在这四样东西
+    变了时才失效——多缓存一次会显示旧策略，少缓存一次就白算。
+    """
+
+    def _flow(self, n=200):
+        from app.core.differ import Change, DiffResult
+        from app.config import ChangeKind
+        from app.ui_web.flow import Flow
+
+        class _Bus:
+            def state(self, snap):
+                pass
+
+        class _Ctl:
+            def __init__(self, cache: Path):
+                self._cache = cache
+
+            def push_state(self):
+                pass
+
+            def cache_root(self) -> Path:
+                self._cache.mkdir(parents=True, exist_ok=True)
+                return self._cache
+
+        import tempfile
+        flow = Flow(_Ctl(Path(tempfile.mkdtemp(prefix="pe-viewcache-"))), _Bus())
+        tops = ["mods", "config"]
+        changes = [Change(Path(tops[i % 2]) / f"m{i}.jar",
+                          ChangeKind.MODIFIED) for i in range(n)]
+        flow.diff = DiffResult(added=changes[:n // 2],
+                               modified=changes[n // 2:], deleted=[])
+        flow.tops = tops
+        flow.strategies = {"mods": "完全匹配", "config": "智能剔除"}
+        flow.checked = {"mods": True, "config": True}
+        return flow
+
+    def test_phase_change_reuses_groups(self):
+        flow = self._flow()
+        first = flow.snapshot()
+        flow.phase = "download"
+        again = flow.snapshot()
+        self.assertIs(again["groups"], first["groups"])
+        self.assertEqual(again["phase"], "download")
+
+    def test_strategy_change_rebuilds(self):
+        flow = self._flow()
+        first = flow.snapshot()
+        flow.strategies["mods"] = "跳过重名"
+        second = flow.snapshot()
+        self.assertIsNot(second["groups"], first["groups"])
+        mods = {g["top"]: g for g in second["groups"]}
+        old_mods = {g["top"]: g for g in first["groups"]}
+        self.assertGreater(mods["mods"]["skipped"],
+                           old_mods["mods"]["skipped"])
+        self.assertTrue(all(i["skipped"] for i in mods["mods"]["items"]))
+
+    def test_checked_change_rebuilds(self):
+        flow = self._flow()
+        flow.snapshot()
+        flow.checked["mods"] = False
+        snap = flow.snapshot()
+        mods = {g["top"]: g for g in snap["groups"]}["mods"]
+        self.assertTrue(all(i["skipped"] for i in mods["items"]))
+
+    def test_given_up_change_rebuilds(self):
+        flow = self._flow()
+        flow.snapshot()
+        flow._given_up.add("mods/m0.jar")
+        snap = flow.snapshot()
+        paths = [i["path"] for g in snap["groups"] for i in g["items"]]
+        self.assertNotIn("mods/m0.jar", paths)
+        self.assertEqual(sum(snap["counts"].values()),
+                         sum(len(g["items"]) for g in snap["groups"]))
+
+    def test_cache_does_not_leak_between_sessions(self):
+        flow = self._flow()
+        flow.snapshot()
+        flow._reset_update_state_locked()
+        snap = flow.snapshot()
+        self.assertEqual(snap["groups"], [])
+        self.assertEqual(snap["counts"],
+                         {"added": 0, "modified": 0, "deleted": 0})
+
+
 if __name__ == "__main__":
     unittest.main()

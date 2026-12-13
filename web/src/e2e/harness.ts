@@ -619,7 +619,53 @@ async function basicSuite(fx: BasicFixture, work: string): Promise<void> {
   await clickText('无需更新')
   await waitFor(() => countRows('resourcepacks') === 0, 10000)
 
-  // ---- C. 更新日志抽屉 ----
+  // ---- C. 统一策略浮层：能开、能关、不压住自己的按钮 ----
+  // 以前浮层被 `.card{position:relative}` 拉回文档流、`bottom:40px` 又把它
+  // 顶到触发按钮上：玩家想关掉就只能点到第一个选项，等于被迫改掉全部策略。
+  {
+    const trigger = findButton('统一策略', true)
+    check(!!trigger, '出现「统一策略」按钮')
+    if (trigger) {
+      const pendingOf = () => /(\d+) 项待应用/.exec(bodyText())?.[1] ?? '0'
+      const before = pendingOf()
+      trigger.click()
+      await sleep(260)
+      const geo = await waitFor(() => {
+        const menu = document.querySelector<HTMLElement>('[class*="unifyMenu"]')
+        if (!menu) return null
+        const bc = trigger.getBoundingClientRect()
+        const mx = menu.getBoundingClientRect()
+        const hit = document.elementFromPoint(
+          bc.left + bc.width / 2, bc.top + bc.height / 2)
+        return {
+          position: getComputedStyle(menu).position,
+          covers: mx.top <= bc.top && mx.bottom >= bc.bottom
+            && mx.left <= bc.left && mx.right >= bc.right,
+          hitInside: Boolean(hit?.closest('[class*="unifyMenu"]')),
+          expanded: trigger.getAttribute('aria-expanded'),
+          role: menu.getAttribute('role'),
+        }
+      }, 5000)
+      check(!!geo, '点「统一策略」后浮层出现')
+      check(geo?.position === 'absolute', '浮层绝对定位（不被 .card 的 relative 覆盖）',
+        `position=${geo?.position}`)
+      check(geo?.covers === false, '浮层不盖住触发按钮')
+      check(geo?.hitInside === false, '触发按钮位置点不到浮层项')
+      check(geo?.expanded === 'true', '触发按钮 aria-expanded=true')
+      check(geo?.role === 'menu', '浮层 role=menu')
+      await pressEsc()
+      need(!!(await waitFor(
+        () => !document.querySelector('[class*="unifyMenu"]'), 5000)),
+        'Esc 关闭统一策略浮层')
+      check(trigger.getAttribute('aria-expanded') === 'false',
+        '关闭后 aria-expanded=false')
+      const after = pendingOf()
+      check(after === before, '开关浮层没有顺带改动任何策略',
+        `待应用 ${before} → ${after}`)
+    }
+  }
+
+  // ---- D. 更新日志抽屉 ----
   await clickText('查看更新日志', { exact: true })
   need(!!(await waitFor(() => dialogCount() > 0, 15000)), '更新日志抽屉已打开')
   const logText = await waitFor(() => {
@@ -628,6 +674,19 @@ async function basicSuite(fx: BasicFixture, work: string): Promise<void> {
   }, 15000)
   check(!!logText, '更新日志含版本号 3.0.0', (logText ?? lastDialogText()).slice(0, 80))
   check(/e2e/.test(logText ?? ''), '更新日志正文已渲染')
+  // 长 URL 曾经把正文推出抽屉右边缘（除了那一行，后面的内容都会读不到）
+  {
+    const body = document.querySelector<HTMLElement>('.md-preview')
+    check(!!body, '更新日志用 Markdown 正文渲染')
+    if (body) {
+      const scroller = body.closest<HTMLElement>('[class*="scroll"]')
+        ?? body.parentElement
+      check(getComputedStyle(body).overflowWrap === 'anywhere',
+        'Markdown 正文允许长串换行', getComputedStyle(body).overflowWrap)
+      const spill = scroller ? scroller.scrollWidth - scroller.clientWidth : 0
+      check(spill <= 1, '长 URL 不撑破更新日志抽屉', `横向溢出 ${spill}px`)
+    }
+  }
   await pressEsc()
   need(!!(await waitFor(() => dialogCount() === 0, 10000)), 'Esc 关闭更新日志')
 

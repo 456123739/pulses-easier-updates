@@ -26,8 +26,6 @@ from pathlib import Path
 
 from ..config import NEVER_PACK_FILES
 from . import fingerprint as fpmod
-import os
-import sys
 from . import instance_scan, lookup
 from .eapack import (CHANGELOG_FILE, EAPACK_FORMAT_VERSION, HASHES_FILE,
                      SETTINGS_FILE)
@@ -121,15 +119,24 @@ def _fingerprints_for(items, root, cache, stopped, progress, total_steps):
         if cached is not None and (not item["candidate"] or cached.curseforge):
             hashes[item["path"]] = cached
             continue
-        cf = bool(item["candidate"]) and path.stat().st_size <= CF_FINGERPRINT_LIMIT
-        if item["candidate"] and path.stat().st_size > CF_FINGERPRINT_LIMIT:
+        try:
+            size = path.stat().st_size
+        except OSError:
+            failed.append(item["path"])
+            continue
+        cf = bool(item["candidate"]) and size <= CF_FINGERPRINT_LIMIT
+        if item["candidate"] and size > CF_FINGERPRINT_LIMIT:
             # 大文件不查 CF：仍算 sha1 给 Modrinth/本地清单，避免几秒纯 Python 指纹
             try:
                 hashes[item["path"]] = cache.compute(path, curseforge=False)
             except OSError:
                 failed.append(item["path"])
             continue
-        if item["candidate"] and path.stat().st_size >= 4 << 20 and (os.cpu_count() or 1) >= 2:
+        if cf:
+            # 需要 CF 指纹（murmur2）的文件才是慢的那批：纯 Python 只有
+            # 6~8 MB/s，实测 24 个 1 MB 的 mod 串行要 3.6 s。以前这里写的是
+            # `size >= 4MB`——而 >4MB 的文件上面已经走了"不算 CF"的分支，
+            # 于是这个进程池永远收不到活，慢的活反而全在主线程排队。
             pending.append((item["path"], cf, path))
             continue
         try:
@@ -141,11 +148,13 @@ def _fingerprints_for(items, root, cache, stopped, progress, total_steps):
             try: progress(n, total_steps, f"计算哈希 {n}/{len(items)}")
             except Exception: pass
 
-    if pending and not stopped():
+    cpus = os.cpu_count() or 1
+    use_pool = bool(pending) and not stopped() and len(pending) >= 4 and cpus >= 2
+    if use_pool:
         from concurrent.futures import ProcessPoolExecutor, as_completed
         jobs = [(str(path), cf) for _rel, cf, path in pending]
         try:
-            workers = min(12, max(2, os.cpu_count() or 2), len(jobs))
+            workers = min(12, max(2, cpus), len(jobs))
             with ProcessPoolExecutor(max_workers=workers) as pool:
                 futs = {pool.submit(_fp_worker, job): (rel, path)
                         for job, (rel, _cf, path) in zip(jobs, pending)}
@@ -162,10 +171,18 @@ def _fingerprints_for(items, root, cache, stopped, progress, total_steps):
                                       f"计算哈希（并行）{i}/{len(futs)}")
                         except Exception: pass
         except Exception:
-            for rel, _cf, path in pending:
-                if stopped(): break
-                try: hashes[rel] = cache.compute(path, curseforge=True)
-                except OSError: failed.append(rel)
+            pass          # 池子起不来（受限环境等）：下面逐个补算
+    # 池子没拿到的（文件太少、单核、池子起不来、被停止）全部在这里补算，
+    # 否则这些文件会静默从清单里消失 —— 缺哈希的条目等于"没有内容"。
+    for rel, cf_item, path in pending:
+        if stopped() or rel in hashes:
+            continue
+        try:
+            hashes[rel] = cache.compute(path, curseforge=cf_item)
+        except OSError:
+            failed.append(rel)
+    if failed:
+        failed = list(dict.fromkeys(failed))
     return hashes, failed
 
 

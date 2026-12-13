@@ -12,13 +12,21 @@ export default function DbSheet() {
   const pushToast = useApp((s) => s.pushToast)
   const [path, setPath] = useState('')
   const [choosing, setChoosing] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
+  // 读失败不能落成空态：这里显示的是"数据库在哪"，一旦显示成
+  // "尚未设置（将使用默认位置）"，用户会照着去选新目录，后端就会
+  // 新建一个空库，历史和下载设置全部与旧库脱钩。
   useEffect(() => {
     if (!open || !connected) return
+    setLoadError('')
     invoke<{ path: string }>('app.db.get')
       .then((r) => setPath(r?.path ?? ''))
-      .catch(() => setPath(''))
-  }, [open, connected])
+      .catch((err: unknown) => {
+        setLoadError(err instanceof Error ? err.message : '读取数据库位置失败')
+      })
+  }, [open, connected, reloadKey])
 
   const choose = async () => {
     if (!connected || choosing) return
@@ -61,12 +69,23 @@ export default function DbSheet() {
             wordBreak: 'break-all',
           }}
         >
-          {path || '尚未设置（将使用默认位置）'}
+          {loadError
+            ? <span data-level="error">读取失败：{loadError}</span>
+            : (path || '尚未设置（将使用默认位置）')}
         </div>
         <div>
           <button className="btn" disabled={choosing} onClick={() => void choose()}>
             {choosing ? '正在设置…' : '选择位置…'}
           </button>
+          {loadError && (
+            <button
+              className="btn"
+              style={{ marginLeft: 8 }}
+              onClick={() => setReloadKey((v) => v + 1)}
+            >
+              重试
+            </button>
+          )}
         </div>
         <div className="t-small">
           换位置后旧数据库不会自动迁移；需要保留历史时，先把旧的

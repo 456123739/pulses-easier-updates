@@ -83,9 +83,11 @@ export interface FlowSnapshot {
   tasks: number;
   done: number;
   pending: { path: string; error?: string }[];
-  report: { applied: number; deleted: number; failed: number } | null;
+  report: { applied: number; deleted: number; failed: number; aborted?: boolean } | null;
   error: string | null;
   changelog: boolean;
+  /** 正在后台重试的补入文件（逐条「重试」是异步的，按钮要据此禁用） */
+  retrying?: string[];
   resume?: { update: string; completed: number; total: number } | null;
   paused?: { stage: string; count: number; files: string[] } | null;
 }
