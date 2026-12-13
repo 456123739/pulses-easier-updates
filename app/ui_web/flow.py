@@ -155,9 +155,6 @@ class Flow:
         self._resume_pending = False
         # 正在后台重试的路径（补入窗口逐条「重试」用）
         self._retrying: set[str] = set()
-        # 「取消」的序号：用来分清"上一轮留下的中止标志"和"玩家刚点的取消"
-        self._abort_seq = 0
-        self._run_abort_seq = 0
         self._done_paths: set[str] = set()
         # `_done_paths` 由多个下载线程 add()，同时又有线程在写续传记录：
         # 必须用一把自己的锁（写记录时的 _resume_lock 管不到 add 那一侧）。
@@ -172,7 +169,9 @@ class Flow:
     # 状态
     # ------------------------------------------------------------------
     def busy(self) -> bool:
-        return self.phase in (PHASE_SCAN, PHASE_DOWNLOAD, PHASE_APPLY)
+        # 后台补入重试也在写下载缓存：此时切包/应用会跟它并发，必须视为忙。
+        return (self.phase in (PHASE_SCAN, PHASE_DOWNLOAD, PHASE_APPLY)
+                or bool(self._retrying))
 
     def _transition_busy(self) -> bool:
         if self.busy():
@@ -209,7 +208,8 @@ class Flow:
         self._index_root_files = set()
         self._expected_hashes = {}
         self._view_cache = None
-        self._retrying.clear()
+        # 不在 reset 里清 _retrying：后台线程还活着，清标记只会让守卫失效。
+        # 正常切包/清空会先被 _transition_busy 拦住，worker 结束时自行移除。
         self._abort.clear()
         self._pause_done.clear()
         self._pause_choice = "continue"
@@ -287,7 +287,7 @@ class Flow:
     # ------------------------------------------------------------------
     # 导入
     # ------------------------------------------------------------------
-    def import_update(self, raw: str) -> dict:
+    def import_update(self, raw: str, *, preserve_resume: bool = False) -> dict:
         if self._transition_busy():
             raise FlowError("更新流程进行中，暂时不能更换更新包")
         path = Path(raw).expanduser()
@@ -311,12 +311,18 @@ class Flow:
         with self._lock:
             if self._transition_busy():
                 raise FlowError("更新流程进行中，暂时不能更换更新包")
+            owner = self.pack_root
             self._reset_update_state_locked()
             self.update_zip = path
             self.pack_kind = kind
-        # 这里**不能**删续传记录：`resume()` 正是先 import_update 再扫描，
-        # 万一扫描失败（包锁被占 / 更新包被移走 / 磁盘满），记录就永久没了，
-        # "继续上次更新"只能从头重下。改为新计划真正建立时（扫描成功）再清。
+        if preserve_resume:
+            # resume() 先 import 再扫描：扫描失败时记录必须还在，否则玩家
+            # 唯一的恢复点永久消失。新计划建立/更新完成时再清。
+            pass
+        else:
+            # 玩家主动导入另一个包 = 明确开始新计划，旧包的「继续上次更新」
+            # 不应继续挂在界面上，更不能在下一次点击时把旧包换回来。
+            self._clear_resume(owner=owner)
         self._finish_update_reset()
 
         info = {"path": str(path), "name": path.name,
@@ -452,7 +458,6 @@ class Flow:
         self._run_flow_worker("scan")
 
     def _run_flow_worker(self, phase: str) -> None:
-        self._run_abort_seq = self._abort_seq
         while True:
             if phase == "scan":
                 self._scan_once_worker()
@@ -921,15 +926,19 @@ class Flow:
                 log=lambda level, msg: self.bus.log(msg, level.upper()),
                 progress=_on_progress, on_step=_on_step,
                 should_abort=self._abort.is_set)
-            if self._abort.is_set() or report.get("aborted"):
+            if report.get("aborted"):
                 # 中止是"做了一半"的状态：已写入的项保留、剩余项留在续传
                 # 记录里，报告要如实说清楚写了多少（以前这里 report 是空的，
                 # 界面上只剩一句"更新已中止"，玩家不知道磁盘改成了什么样）。
                 applied = int(report.get("applied", 0) or 0)
                 deleted = int(report.get("deleted", 0) or 0)
                 self.phase = PHASE_IDLE
+                execution_failed = list(report.get("failed") or [])
                 self.report = {"applied": applied, "deleted": deleted,
-                               "failed": 0, "aborted": True}
+                               "failed": len(execution_failed), "aborted": True}
+                for item in execution_failed[:10]:
+                    self.bus.log(f"未完成：{item.get('rel', '')}："
+                                 f"{item.get('error', '')}", "ERROR")
                 self._write_resume()
                 self._abort.clear()
                 self.bus.progress("apply", "", 0.0)
@@ -939,6 +948,9 @@ class Flow:
                 if not self._rescan_pending:
                     self.controller.push_state()
                 return
+            # execute_plan 没在循环里观察到取消 = 计划已经完整跑完；即使
+            # 取消恰好落在最后一次搬运之后，也要继续复核并标记 applied。
+            self._abort.clear()
             deep_verify = bool(db.get_ui_options().get("apply_deep_verify", 1))
             failed = verify_after_update(plan, self.pack_root,
                                          deep=deep_verify)
@@ -1011,7 +1023,9 @@ class Flow:
             raw = str(Path(root).resolve())
         except OSError:
             raw = str(root)
-        return hashlib.sha1(raw.lower().encode("utf-8")).hexdigest()[:16]
+        # Windows 路径不区分大小写，POSIX 区分：不能无条件 lower()，
+        # 否则 Linux 上 Pack/ pack 两个不同实例会共用并互相覆盖记录。
+        return hashlib.sha1(os.path.normcase(raw).encode("utf-8")).hexdigest()[:16]
 
     def _resume_candidates(self) -> list[Path]:
         """可读的续传记录：当前包的优先，再看旧版全局文件。
@@ -1083,6 +1097,24 @@ class Flow:
                 return None
             if self.pack_root is not None and not self._same_root(self.pack_root, pack):
                 return None
+            # 合法 JSON 不等于合法记录。坏字段以前会让 snapshot() 直接抛
+            # ValueError（整个界面状态接口失效），或把字符串当路径列表逐项拆开。
+            try:
+                total = int(data.get("total", 0) or 0)
+            except (TypeError, ValueError):
+                return None
+            if total < 0:
+                return None
+            for key in ("completed", "given_up"):
+                value = data.get(key, [])
+                if (not isinstance(value, list)
+                        or not all(isinstance(item, str) for item in value)):
+                    return None
+            if not isinstance(data.get("strategies", {}), dict):
+                return None
+            if not isinstance(data.get("checked", {}), dict):
+                return None
+            data["total"] = total
             return data
         except Exception:                                  # noqa: BLE001
             return None
@@ -1156,7 +1188,7 @@ class Flow:
         # 整合包"（或显示着另一个包），而磁盘上改的却是记录里这个包——
         # 玩家看不到自己在动哪个实例。（同路径时内部是幂等的。）
         self.controller.bind_pack(resume_root)
-        self.import_update(data.get("update") or "")
+        self.import_update(data.get("update") or "", preserve_resume=True)
         self.strategies.update(data.get("strategies") or {})
         self.checked.update(data.get("checked") or {})
         with self._done_lock:
@@ -1207,16 +1239,14 @@ class Flow:
         这个文件的下载时间，没有上限），而且 `should_abort` 恒 False，连取消
         都停不下来。现在只做校验+登记，真正的下载在 worker 里跑。
         """
-        if self.busy():
-            raise FlowError("正在处理中")
         rel_key = str(rel_path).replace("\\", "/")
-        task = next((t for t in self.tasks
-                     if str(t.rel_path).replace("\\", "/") == rel_key), None)
-        if task is None:
-            raise FlowError("没有这个文件的下载任务")
         with self._lock:
-            if rel_key in self._retrying:
-                raise FlowError("这个文件正在重试中")
+            if self.busy():
+                raise FlowError("正在处理中")
+            task = next((t for t in self.tasks
+                         if str(t.rel_path).replace("\\", "/") == rel_key), None)
+            if task is None:
+                raise FlowError("没有这个文件的下载任务")
             self._retrying.add(rel_key)
         self.bus.log(f"正在重试 {rel_key}…", "INFO")
         threading.Thread(target=self._retry_worker, args=(task, rel_key),
@@ -1238,6 +1268,9 @@ class Flow:
                 self.pending = [p for p in self.pending
                                 if str(p.get("path") or "").replace("\\", "/")
                                 != rel_key]
+                # 和批量下载一样记入续传清单：否则补入成功后若再次中断，
+                # 已下好的文件不在 completed 里，下次还会白下一遍。
+                self._note_done(task)
                 self.bus.log(f"已补入 {rel_key}", "SUCCESS")
             elif self._abort.is_set():
                 self.bus.log(f"已停止重试 {rel_key}", "WARNING")
@@ -1375,7 +1408,6 @@ class Flow:
 
     def abort(self) -> dict:
         with self._lock:
-            self._abort_seq += 1
             scanning = self.phase == PHASE_SCAN
         self._abort.set()
         # 比对（解压 + 逐文件哈希）没有细粒度中断点，说清楚比假装立刻停好：

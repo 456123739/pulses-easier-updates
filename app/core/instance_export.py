@@ -149,6 +149,9 @@ def _fingerprints_for(items, root, cache, stopped, progress, total_steps):
             except Exception: pass
 
     cpus = os.cpu_count() or 1
+    # 总进度只有 len(items) 个哈希步骤。并行回调不能写成 len(items)+i，
+    # 否则 N>6 时 done > total（实测 8 个文件到 16/14），随后查询阶段又倒退。
+    parallel_base = len(items) - len(pending)
     use_pool = bool(pending) and not stopped() and len(pending) >= 4 and cpus >= 2
     if use_pool:
         from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -167,20 +170,23 @@ def _fingerprints_for(items, root, cache, stopped, progress, total_steps):
                     except Exception:
                         failed.append(rel)
                     if i % 5 == 0 or i == len(futs):
-                        try: progress(len(items) + i, total_steps,
+                        try: progress(parallel_base + i, total_steps,
                                       f"计算哈希（并行）{i}/{len(futs)}")
                         except Exception: pass
         except Exception:
             pass          # 池子起不来（受限环境等）：下面逐个补算
     # 池子没拿到的（文件太少、单核、池子起不来、被停止）全部在这里补算，
     # 否则这些文件会静默从清单里消失 —— 缺哈希的条目等于"没有内容"。
-    for rel, cf_item, path in pending:
+    for i, (rel, cf_item, path) in enumerate(pending, 1):
         if stopped() or rel in hashes:
             continue
         try:
             hashes[rel] = cache.compute(path, curseforge=cf_item)
         except OSError:
             failed.append(rel)
+        try: progress(parallel_base + i, total_steps,
+                      f"计算哈希 {parallel_base + i}/{len(items)}")
+        except Exception: pass
     if failed:
         failed = list(dict.fromkeys(failed))
     return hashes, failed
