@@ -79,9 +79,18 @@ class DevExportCase(unittest.TestCase):
         out.parent.mkdir(parents=True)
         out.write_bytes(b"PK")
         from app.ui_web import controller as ctl_mod
+        import time
         with mock.patch.object(ctl_mod.files_mod, "reveal_in_file_manager",
                                return_value=True) as reveal:
+            t0 = time.monotonic()
             res = self.api.invoke("app.reveal", {"path": str(out)})
+            elapsed = time.monotonic() - t0
+            # 拉起资源管理器必须不占 Api 锁：否则一次弹窗会把整个界面桥堵住
+            self.assertLess(elapsed, 0.3, f"reveal 阻塞了 {elapsed*1000:.0f} ms")
+            for _ in range(100):
+                if reveal.called:
+                    break
+                time.sleep(0.01)
         self.assertTrue(res["ok"], res)
         reveal.assert_called_once()
         self.assertEqual(Path(reveal.call_args[0][0]), out)

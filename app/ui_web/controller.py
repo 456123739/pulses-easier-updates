@@ -12,6 +12,7 @@ Tk 版把"界面 + 状态机"揉在 player_view.py 里。Web 版把状态机搬�
 
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 
@@ -283,9 +284,15 @@ class AppController:
         path = Path(str(raw)).expanduser()
         if not path.exists():
             raise ApiError("NOT_FOUND", "这个文件已经不在原位置了（被移动或删除）")
-        ok = files_mod.reveal_in_file_manager(path)
-        if not ok:
-            raise ApiError("REVEAL_FAILED", "打不开文件管理器，请手动打开所在文件夹")
+        if os.environ.get("PULSES_E2E"):
+            # 自动化验收里打开文件管理器没有意义，还会在无桌面会话里拉起窗口
+            return {"path": str(path), "skipped": True}
+        # 必须异步：`Api.invoke` 全程持全局锁，Windows 上拉起 explorer 可能
+        # 卡住几百毫秒到几十秒（无桌面会话更明显）。同步做会把后面的
+        # update.apply / 状态推送一起堵住（CI 实测暂停提示晚到 30 s）。
+        threading.Thread(
+            target=files_mod.reveal_in_file_manager, args=(path,),
+            daemon=True).start()
         return {"path": str(path)}
 
     def open_external(self, url: str) -> dict:
