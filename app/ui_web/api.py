@@ -100,6 +100,7 @@ class Api:
                 p.get("id", ""), p.get("button", ""), bool(p.get("checked"))),
             "app.log.clear": lambda p: self._controller.clear_log(),
             "app.open_external": lambda p: self._controller.open_external(p.get("url", "")),
+            "app.reveal": lambda p: self._controller.reveal(p.get("path", "")),
             # ---- 更新流程 ----
             "update.pick": lambda p: self._controller.attach_update(
                 self._controller.flow.import_update(p.get("path", ""))),

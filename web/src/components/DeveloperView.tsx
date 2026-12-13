@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke, pickPath } from '@/bridge'
 import type { AppState, DevSnapshot, DevStrategy, RecentPack } from '@/bridge/protocol'
 import { isInSafeRegion, pointInRect, type RectLike } from '@/lib/safeTriangle'
@@ -11,6 +11,18 @@ import SpecialPeek from './SpecialPeek'
 import SubScopeLayer from './SubScopeLayer'
 import styles from './DeveloperView.module.css'
 
+
+/** 锚点（主条目）此刻是否还在行列表的可视区里。
+ *  列表容器带 data-rows-scroll；没有时退化成整窗可视区。 */
+function isAnchorVisible(anchor: HTMLElement): boolean {
+  const a = anchor.getBoundingClientRect()
+  const list = anchor.closest('[data-rows-scroll]') as HTMLElement | null
+  const box = list ? list.getBoundingClientRect()
+    : { top: 0, bottom: window.innerHeight }
+  const top = Math.max(box.top, 0)
+  const bottom = Math.min(box.bottom, window.innerHeight)
+  return Math.min(a.bottom, bottom) - Math.max(a.top, top) > 2
+}
 
 /** 稳定的空数组：选择器每次返回新 [] 会让 useSyncExternalStore 无限重渲（React #185）。 */
 const NO_RECENT: RecentPack[] = []
@@ -89,6 +101,11 @@ export default function DeveloperView() {
   const subDragging = useRef(false)
   const subHoverName = useRef('')
   const rowsRef = useRef<HTMLDivElement | null>(null)
+  // 列表滚动位置的"护栏"：勾选/换步骤时选择器或后端快照会让列表被重置到
+  // 顶部，玩家刚点的那一行直接跳出视野。这里记下用户最后一次滚动位置，
+  // 只在内容签名（可见行 + 步骤）没变、且滚动位置被外部清零时恢复。
+  const rowsScroll = useRef(0)
+  const rowsGestureAt = useRef(0)
   const rowsRect = useRef<RectLike | null>(null)
   // 锚点矩形缓存：pointermove 不能每条都读布局（否则拖动/移动时强制重排）
   const subAnchorRect = useRef<RectLike | null>(null)
@@ -159,6 +176,19 @@ export default function DeveloperView() {
     return () => window.removeEventListener('pointermove', onMove)
   }, [peek])
 
+  // 用户自己滚过（wheel/按键/拖动滚动条）才更新"期望位置"；
+  // 内容和步骤变化时重置，避免把新列表强行滚到旧位置。
+  useEffect(() => {
+    const el = rowsRef.current
+    if (!el) return
+    const note = () => {
+      rowsScroll.current = el.scrollTop
+      rowsGestureAt.current = performance.now()
+    }
+    el.addEventListener('scroll', note, { passive: true })
+    return () => el.removeEventListener('scroll', note)
+  }, [])
+
   const clearSubTimers = () => {
     if (subOpen.current !== null) window.clearTimeout(subOpen.current)
     if (subClose.current !== null) window.clearTimeout(subClose.current)
@@ -172,20 +202,30 @@ export default function DeveloperView() {
     clearSubTimers()
     if (same) return
     subLayer.current = null
-    subOpen.current = window.setTimeout(() => setSubMenu({ name, anchor }), 140)
+    subOpen.current = window.setTimeout(() => {
+      // 140ms 内可能已经滚走了：别为看不见的行开浮层
+      if (anchor.isConnected && isAnchorVisible(anchor)) {
+        setSubMenu({ name, anchor })
+      }
+    }, 140)
   }
 
   // 关闭只由窗口级 pointermove 决定（见下面的 effect）：
   // 行上的 pointerleave 会早于/晚于相邻行的 enter 触发，在那里排定时器
   // 会造成"换行闪一下"。拖动期间也不该因为离开行而收起。
 
-  const closeSub = () => {
+  // 滚动/锚点离开视野时用这个：不能 focus 锚点，否则浏览器会把列表滚回去
+  const closeSubNoFocus = () => {
     clearSubTimers()
-    const anchorEl = subMenu?.anchor
     subLayer.current = null
     subAnchorRect.current = null
     subDragging.current = false
     setSubMenu(null)
+  }
+
+  const closeSub = () => {
+    const anchorEl = subMenu?.anchor
+    closeSubNoFocus()
     // 键盘用户关掉浮层后要回到触发的行，而不是被丢到页面开头
     if (anchorEl?.isConnected) anchorEl.focus?.()
   }
@@ -194,19 +234,34 @@ export default function DeveloperView() {
   useEffect(() => {
     if (!subMenu) return
     const measure = () => {
+      let anchor: RectLike | null = null
       if (subMenu.anchor.isConnected) {
         const r = subMenu.anchor.getBoundingClientRect()
-        subAnchorRect.current = {
+        anchor = {
           left: r.left, top: r.top, right: r.right, bottom: r.bottom,
           width: r.width, height: r.height,
         }
+        subAnchorRect.current = anchor
       }
       const list = rowsRef.current
+      let listRect: RectLike | null = null
       if (list) {
         const r = list.getBoundingClientRect()
-        rowsRect.current = {
+        listRect = {
           left: r.left, top: r.top, right: r.right, bottom: r.bottom,
           width: r.width, height: r.height,
+        }
+        rowsRect.current = listRect
+      }
+      // 主条目滚出列表可视区（或离开视口）后，浮层必须收起：它挂在锚点旁边，
+      // 锚点看不见了还留着一块浮层，用户既不知道它属于谁，也没法用鼠标关掉。
+      if (anchor && listRect) {
+        const visibleTop = Math.max(listRect.top, 0)
+        const visibleBottom = Math.min(listRect.bottom, window.innerHeight)
+        const seen = Math.min(anchor.bottom, visibleBottom)
+              - Math.max(anchor.top, visibleTop)
+        if (seen <= 2) {
+          closeSubNoFocus()
         }
       }
     }
@@ -459,15 +514,48 @@ export default function DeveloperView() {
 
   const build = async () => {
     if (!connected || !rootPath || isSaving) return
+    // 先让玩家确认输出位置：不能默默写到实例旁边，玩家根本不知道产物在哪。
+    let target = outPath
+    if (!target) {
+      try {
+        target = await pickPath('save', outName || 'update.eapack')
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : '选择输出位置失败', 'error')
+        return
+      }
+      if (!target) return                    // 玩家取消 = 不导出
+      setOutPath(target)
+      setOutName(target.replace(/^.*[\\/]/, ''))
+    }
     if (!beginPending('build', '正在启动制作…')) return
-    const dir = rootPath.replace(/[\\/][^\\/]+$/, '')
-    const out = outPath || `${dir}/${outName || 'update.eapack'}`
     try {
-      await invoke('dev.export', { path: out })
+      await invoke('dev.export', { path: target })
     } catch (err) {
       pushToast(err instanceof Error ? err.message : '导出失败，请重试', 'error')
     } finally {
       endPending()
+    }
+  }
+
+  // 导出成功后自动在资源管理器里选中产物：玩家要的是"拿到这个文件"，
+  // 只显示一行路径还得自己去找。同一次导出只弹一次（按路径去重）。
+  const revealed = useRef('')
+  useEffect(() => {
+    const done = dev?.phase === 'done'
+    const out = dev?.outPath || ''
+    if (!done || !out || revealed.current === out) return
+    revealed.current = out
+    void invoke('app.reveal', { path: out }).catch(() => {
+      // 打不开资源管理器不影响结果：界面照常显示"已生成"和「打开文件夹」
+    })
+  }, [dev?.phase, dev?.outPath])
+
+  const revealOut = async (path: string) => {
+    if (!path) return
+    try {
+      await invoke('app.reveal', { path })
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '打不开文件管理器', 'error')
     }
   }
 
@@ -521,6 +609,29 @@ export default function DeveloperView() {
     subDragging.current = false
     setSubMenu(null)
   }, [subMenu, activeSubRow, stage])
+
+  // 行数/步骤一变说明是"新列表"，旧滚动位置没有意义
+  const rowsSig = `${stage}:${visibleRows.length}:${visibleRows[0]?.name ?? ''}`
+  const rowsSigRef = useRef(rowsSig)
+  useEffect(() => {
+    if (rowsSigRef.current !== rowsSig) {
+      rowsSigRef.current = rowsSig
+      rowsScroll.current = 0
+      rowsGestureAt.current = 0
+    }
+  }, [rowsSig])
+
+  useLayoutEffect(() => {
+    const el = rowsRef.current
+    if (!el) return
+    const want = rowsScroll.current
+    // 只在"列表内容没变、而位置被外部清零"时恢复；用户刚滚过的 200ms 内不动，
+    // 免得和浏览器自己的滚动打架。
+    if (want > 4 && el.scrollTop === 0
+        && performance.now() - rowsGestureAt.current > 200) {
+      el.scrollTop = want
+    }
+  })
 
   return (
     <div className={styles.page} data-mode={mode}>
@@ -658,7 +769,7 @@ export default function DeveloperView() {
               )}
             </span>
           </div>
-          <div className={`${styles.rows} scroll`} ref={rowsRef}>
+          <div className={`${styles.rows} scroll`} ref={rowsRef} data-rows-scroll>
             {stage === 'strategy' && (
               <div className={styles.confirm}>
                 <div className={styles.confirmGrid}>
@@ -865,6 +976,15 @@ export default function DeveloperView() {
                     ? `已生成：${dev.outPath}`
                     : dev?.progress?.label || '导出中…'}
               </span>
+              {dev?.phase === 'done' && dev.outPath && (
+                <button
+                  type="button"
+                  className={styles.cancel}
+                  onClick={() => void revealOut(dev.outPath)}
+                >
+                  打开文件夹
+                </button>
+              )}
               {exporting && (
                 <button
                   type="button"

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from app.core import database as db
 from app.core import eapack as eapack_mod
@@ -66,6 +67,24 @@ class DevExportCase(unittest.TestCase):
         self.assertIn("mods", names)
         self.assertEqual(dev["version"], "5.0.0")
         self.assertTrue(dev["options"]["include_hashes"])
+
+    def test_reveal_reports_missing_output(self):
+        """产物被移走后要明确报错，不能假装已经打开资源管理器。"""
+        res = self.api.invoke("app.reveal", {"path": str(self.tmp / "gone.eapack")})
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error"]["code"], "NOT_FOUND")
+
+    def test_reveal_calls_file_manager_for_real_output(self):
+        out = self.tmp / "out" / "Demo.eapack"
+        out.parent.mkdir(parents=True)
+        out.write_bytes(b"PK")
+        from app.ui_web import controller as ctl_mod
+        with mock.patch.object(ctl_mod.files_mod, "reveal_in_file_manager",
+                               return_value=True) as reveal:
+            res = self.api.invoke("app.reveal", {"path": str(out)})
+        self.assertTrue(res["ok"], res)
+        reveal.assert_called_once()
+        self.assertEqual(Path(reveal.call_args[0][0]), out)
 
     def test_export_produces_readable_pack(self):
         self.api.invoke("dev.pick", {"path": str(self.zip_path)})

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from ..core import __version__ as APP_VERSION
 from ..core import database, engines, pack_info, pack_locator, recent
+from ..utils import files as files_mod
 from .api import ApiError
 from .events import EventBus
 from .dev import DevFlow
@@ -276,6 +277,16 @@ class AppController:
 
     def clear_log(self) -> dict:
         return {"cleared": True}
+
+    def reveal(self, raw: str) -> dict:
+        """在资源管理器里显示导出产物（Windows 选中文件本身）。"""
+        path = Path(str(raw)).expanduser()
+        if not path.exists():
+            raise ApiError("NOT_FOUND", "这个文件已经不在原位置了（被移动或删除）")
+        ok = files_mod.reveal_in_file_manager(path)
+        if not ok:
+            raise ApiError("REVEAL_FAILED", "打不开文件管理器，请手动打开所在文件夹")
+        return {"path": str(path)}
 
     def open_external(self, url: str) -> dict:
         import webbrowser

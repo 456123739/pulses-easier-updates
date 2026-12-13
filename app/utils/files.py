@@ -54,3 +54,41 @@ def safe_join(root: Path, rel: Path) -> Path:
     if root != target and root not in target.parents:
         raise ValueError(f"非法路径: {rel}")
     return target
+
+def _reveal_platform() -> str:
+    """返回 win / mac / other。单独成函数，测试可以直接替换而不动 os.name
+    （改 os.name 会让 pathlib 去实例化 WindowsPath，在 POSIX 上直接报错）。"""
+    import sys
+
+    if os.name == "nt":
+        return "win"
+    return "mac" if sys.platform == "darwin" else "other"
+
+
+def reveal_in_file_manager(path: str | Path, *, select: bool = True) -> bool:
+    """在系统文件管理器里显示这个文件（Windows 选中它，macOS 用 -R）。
+
+    导出完成后必须让玩家能直接看到产物：只显示一行路径不够——玩家不知道
+    怎么"拿到"这个文件。这里按平台选最直观的方式，失败返回 False（不能
+    因为打不开资源管理器就把导出判成失败）。
+
+    用列表参数而不是 shell=True：路径里可能有空格/中文/引号。
+    """
+    import subprocess
+
+    target = Path(path).expanduser()
+    try:
+        if not target.exists():
+            return False
+        platform = _reveal_platform()
+        if platform == "win":
+            # /select 需要逗号紧贴路径；explorer 对参数引号敏感，交给列表传参
+            subprocess.Popen(["explorer", f"/select,{target}"], close_fds=True)
+        elif platform == "mac":
+            subprocess.Popen(["open", "-R", str(target)])
+        else:
+            folder = target if target.is_dir() else target.parent
+            subprocess.Popen(["xdg-open", str(folder)])
+        return True
+    except Exception:                                  # noqa: BLE001
+        return False
