@@ -1,0 +1,37 @@
+bridge server on http://127.0.0.1:8142
+PASS  开发者端可见（第一步）
+PASS  实例已识别（phase=idle）
+PASS  实例名显示在摘要卡里
+PASS  MC 版本显示
+PASS  加载器显示
+PASS  saves 默认勾选
+PASS  saves 子项默认展开
+PASS  saves 主条目可折叠
+PASS  saves 再展开保留父级勾选
+PASS  resourcepacks 默认勾选
+PASS  resourcepacks 子项默认展开
+PASS  resourcepacks 主条目可折叠
+PASS  resourcepacks 再展开保留父级勾选
+PASS  shaderpacks 默认勾选
+PASS  shaderpacks 子项默认展开
+PASS  shaderpacks 主条目可折叠
+PASS  shaderpacks 再展开保留父级勾选
+PASS  立即保存后摘要同步
+PASS  重新打开保留日志
+PASS  保存失败明确提示并保留编辑器与草稿
+PASS  Markdown 输入后 Esc 关闭也保存
+PASS  第二步策略可见
+PASS  导出完成（phase=done）
+PASS  产物落盘：/home/admin/NS/pulses_easier/export-fixture/DemoPack_1.20.1-1.0.0_update.eapack
+PASS  产物是本地实例导出的 eapack
+PASS  index 有 1 个网络资源（期望≥1）
+PASS  index 里都是 http 直链
+PASS  本地文件进了 overrides
+PASS  options.txt 随包（PCL 默认）
+PASS  依赖版本：{"minecraft":"1.20.1","fabric-loader":"0.15.11"}
+PASS  即时保存的更新日志原样进入导出包
+PASS  默认存档已导出，取消的 WorldA 未进入包
+PASS  默认资源包与光影子项进入导出包
+PASS  无控制台错误
+
+全部通过

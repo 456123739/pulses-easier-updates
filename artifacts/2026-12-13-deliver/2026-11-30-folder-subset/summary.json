@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "version": "0.13.4",
+  "branch": "perf/folder-subset-hash-2026-11-30",
+  "local_commit": "62d8a2fa0443507579e5bd6cb55603cf9d326aa9",
+  "remote_commit": "ffc2b6a0b4a4f6c64499e72b1a07fb2be7e6db22",
+  "tree": "0f5effc400dce206d635c62b211e9d6b77fa3f30",
+  "tree_identical": true,
+  "fast_path": {
+    "applied_to": [
+      "替换重名",
+      "跳过重名"
+    ],
+    "not_applied_to": [
+      "完全匹配"
+    ],
+    "reads_update_package_contents": false,
+    "walks_local_extra_files": false
+  },
+  "benchmark": {
+    "package_files": 1200,
+    "local_extra_files": 600,
+    "fast_seconds": 0.0883,
+    "legacy_seconds": 0.2339,
+    "speedup": 2.65
+  },
+  "tests": {
+    "pytest_passed": 780,
+    "pytest_skipped": 1,
+    "pytest_subtests_passed": 2,
+    "pyflakes": true,
+    "diff_check": true
+  },
+  "ci": {
+    "windows_run": 46354853668,
+    "conclusion": "success",
+    "run": 46354853668
+  },
+  "artifact": {
+    "path": "build/pulses-easier-0.13.4-beta-win64.zip",
+    "size": 31946870,
+    "sha256": "0f9640de4c80a9850489d064697487fbb1634efbacfe8db1cc1a16dd513e0d83"
+  },
+  "windows_native": {
+    "ok": true,
+    "checks": 24,
+    "failed": 0,
+    "expand_motion": {
+      "observed_size_changes": 28,
+      "observed_ms": 499.2,
+      "max_clip_lag_px": 0
+    }
+  }
+}

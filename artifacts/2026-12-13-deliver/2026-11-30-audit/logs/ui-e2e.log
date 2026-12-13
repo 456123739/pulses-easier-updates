@@ -1,0 +1,187 @@
+[e2e] 启动 bridge_server（基本流程）：/home/admin/NS/pulses_easier/.venv/bin/python /home/admin/NS/pulses_easier/scripts/dev/bridge_server.py --port 44715 --dist /home/admin/NS/pulses_easier/web/dist --db /tmp/pe-ui-e2e-3b49ed7i/main/db
+[e2e] Playwright：basic
+PASS  界面渲染
+PASS  定位整合包
+PASS  整合包信息显示
+PASS  导入更新包
+PASS  更新包信息（含更新日志）
+PASS  比对完成
+PASS  比对计数（+1 ~2 -1）
+PASS  mods 待更新 3 项
+PASS  比对阶段磁盘未变
+PASS  提交策略草稿
+PASS  策略已切到「跳过重名」
+PASS  跳过计数出现在变更列表
+PASS  mods 跳过 2 项（快照）
+PASS  被跳过的条目逐条标记（old.jar / gone.jar）
+PASS  重新扫描（改策略后）
+PASS  重新扫描完成（提示刷新）
+PASS  重新扫描后策略保留
+PASS  重新扫描后跳过数保留
+PASS  重新扫描后差异计数不变
+PASS  提交策略草稿
+PASS  策略已改回「完全匹配」
+PASS  跳过计数归零
+PASS  「跳过 2」标记消失
+PASS  出现「无需更新」分组
+PASS  折叠时看不到内容
+PASS  展开「无需更新」后内容可见
+PASS  收起后内容再次隐藏
+PASS  取消勾选后出现「已禁用」分组
+PASS  「已禁用」默认折叠
+PASS  展开「已禁用」后内容可见
+PASS  重新勾选后「已禁用」分组消失
+PASS  行回到「无需更新」且仍可见
+PASS  更新日志含版本号 3.0.0
+PASS  更新日志正文已渲染
+PASS  Esc 关闭更新日志
+PASS  首选项有「界面」一栏
+PASS  首选项有 CurseForge API Key
+PASS  CF Key 状态如实显示（端到端禁用）
+PASS  「界面」有「自动」选项
+PASS  「界面」有「旧界面」选项
+PASS  「界面」有「新界面」选项
+PASS  读取设置
+PASS  选「新界面」已保存
+PASS  读取设置
+PASS  改回「自动」已保存
+PASS  Esc 关闭首选项
+PASS  读取白名单
+PASS  写白名单 ["mods","config"]
+PASS  白名单写入结果正确
+PASS  回读白名单
+PASS  白名单回读一致
+PASS  写非法白名单
+PASS  非法项被清洗（../x、空串）
+PASS  回读白名单
+PASS  清洗后的值真的落盘
+PASS  还原白名单
+PASS  回读白名单
+PASS  白名单已还原
+PASS  读取数据库位置
+PASS  数据库路径存在
+PASS  切到临时数据库
+PASS  切库返回新路径
+PASS  回读数据库位置
+PASS  数据库位置回读一致
+PASS  临时数据库已建库
+PASS  还原数据库位置
+PASS  回读数据库位置
+PASS  数据库位置已还原
+PASS  导入和比对阶段不自动弹日志
+PASS  开始更新时自动弹出对应日志
+PASS  更新应用完成
+PASS  复核 0 失败
+PASS  mods 已替换
+PASS  新增文件已落地
+PASS  本地多余文件已删除
+PASS  玩家自己的配置没被动
+PASS  智能剔除保护生效
+PASS  无需更新的文件没被重写
+PASS  切到开发者视图
+PASS  开发者定位本地实例
+PASS  开发者列出更新范围
+PASS  导出包也认（zip）
+PASS  更新包被明确拒绝
+PASS  拒绝后来源没丢
+PASS  旧的「导出内容」面板已移除
+PASS  特殊导出选项只列出扫到的内容
+PASS  特殊导出选项默认都不勾
+PASS  右栏出现「特殊导出选项」
+PASS  没勾之前特殊文件只展示、不导出
+PASS  勾选特殊选项后状态回写
+PASS  勾选后文件进入更新范围
+PASS  取消后文件退出更新范围
+PASS  进入策略确认
+PASS  目录可被排除（config）
+PASS  开发者策略可改（mods → 替换重名）
+PASS  导出选项可切换（min_size）
+PASS  资源包子项默认展开
+PASS  下拉列表列出资源包里的每一项
+PASS  下拉列表带全选与父级策略提示
+PASS  子项可以单独取消导出
+PASS  父条目的已选计数同步（0/1）
+PASS  子项可以单独设置更新策略
+PASS  下拉列表「全选」可用
+PASS  主条目可折叠子项
+PASS  再次展开保留子项勾选
+PASS  更新日志编辑器打开
+PASS  预览里能看到刚写的内容
+PASS  Markdown 原文同步（两种视图同一份内容）
+PASS  更新日志写回后端
+PASS  保存后日志摘要同步
+PASS  重新打开日志内容保留
+PASS  输出文件名已回填
+PASS  开发者导出完成（完成态可见）
+PASS  导出的 .eapack 存在
+PASS  开发者完成态（快照）
+PASS  切回玩家视图
+PASS  重新扫描（暂停用例准备）
+PASS  开始更新（此时磁盘已被改过）
+PASS  检测到外部改动后暂停并提示
+PASS  暂停状态带原因与文件
+PASS  暂停期间没有改动任何文件
+PASS  选择继续后更新完成
+PASS  完成后暂停条消失
+PASS  继续后流程走到完成态
+PASS  无控制台错误
+
+全部通过
+PASS  导出包存在
+PASS  导出包不是空壳
+PASS  导出包带上了界面改过的策略（mods=替换重名）
+PASS  导出包记录了被排除的目录（config）
+PASS  导出包清单里的包名/版本正确
+PASS  导出包里的更新日志是界面填的
+PASS  导出包写了文件哈希清单
+PASS  导出包签名校验通过
+PASS  被排除的目录没有进包
+PASS  导出包内容齐全
+[e2e] 截图：/home/admin/NS/pulses_easier/e2e-ui.png
+[e2e] 启动 file_server（真下载）：/home/admin/NS/pulses_easier/.venv/bin/python /home/admin/NS/pulses_easier/scripts/dev/file_server.py --dir /tmp/pe-ui-e2e-3b49ed7i/download/downloads --port 60505 --delay-ms 60
+[e2e] 启动 bridge_server（下载）：/home/admin/NS/pulses_easier/.venv/bin/python /home/admin/NS/pulses_easier/scripts/dev/bridge_server.py --port 50241 --dist /home/admin/NS/pulses_easier/web/dist --db /tmp/pe-ui-e2e-3b49ed7i/download/db
+[e2e] Playwright：download
+PASS  界面渲染
+PASS  定位整合包
+PASS  导入更新包（带 URL 文件）
+PASS  比对完成
+PASS  比对出 4 个新增文件
+PASS  要下载的大文件出现在变更列表
+PASS  比对完成时尚未弹日志
+PASS  开始更新时自动弹出对应日志
+PASS  下载 + 应用完成
+PASS  进度条出现过下载中的进度
+PASS  槽位面板出现过活动槽位
+PASS  提示文案有下载进度
+PASS  下载中关闭守卫拦截（can_close=False）
+PASS  复核 0 失败
+PASS  下载并落地：e2e-a.jar（65536 B）
+PASS  下载并落地：e2e-b.jar（262144 B）
+PASS  下载并落地：e2e-big.jar（5242880 B）
+PASS  包内文件照常落地
+PASS  配置随包落地
+PASS  空闲时关闭守卫放行
+PASS  清空上一轮比对
+PASS  定位第二个整合包
+PASS  导入续传用更新包
+PASS  比对完成（续传包）
+PASS  变更列表已换成续传包内容
+PASS  开始更新时自动弹出对应日志
+PASS  进入下载态（主按钮变成「停止下载」）
+PASS  中止请求已送到后端
+PASS  中止后状态回到空闲（不卡死）
+PASS  中止后进入"待补入"
+PASS  界面提示还差文件
+PASS  中止后可以正常关窗（守卫放行）
+PASS  继续上次的更新
+PASS  续传后更新完成
+PASS  续传后文件字节与源一致
+PASS  续传后复核 0 失败
+PASS  无控制台错误
+
+全部通过
+PASS  下载字节与源一致：e2e-a.jar（65536 B）
+PASS  下载字节与源一致：e2e-b.jar（262144 B）
+PASS  下载字节与源一致：e2e-big.jar（5242880 B）
+PASS  续传后的文件字节与源一致
+PASS  包内配置照常落地

@@ -1,0 +1,20 @@
+
+> pulses-easier-web@0.1.0 test:motion
+> node scripts/motion_test.mjs
+
+PASS  startup keeps heavy Shell unmounted until native completion
+PASS  expansion has fixed-size faded logo with no animated blur
+PASS  normal startup requests native animation
+PASS  desktop title bar appears after expansion
+PASS  role bridge and authoritative page mount start only behind opaque cover
+PASS  slow role reply stays covered and duplicate requests are ignored
+PASS  successful role settles on developer page
+PASS  role thumb remains one element and moves by transform to the correct geometry
+PASS  rejected role change reveals original page and clears cover
+PASS  system reduced motion skips native size tween
+PASS  system reduced motion leaves no role thumb motion or cover behind
+PASS  window animation preference off skips native size tween
+PASS  window animation preference off leaves no role thumb motion or cover behind
+PASS  no browser console errors ()
+
+14 motion checks passed

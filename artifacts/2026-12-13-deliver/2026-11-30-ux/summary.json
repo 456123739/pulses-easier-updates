@@ -1,0 +1,48 @@
+{
+  "version": "0.13.7",
+  "branch": "feat/ux-safe-feedback-2026-11-30",
+  "local_commit": "de3d593930f237d25686f7a9a9006d72a8626923",
+  "remote_commit": "3b0f4534b2fe088fd4085d6410f8cfe2d4c69756",
+  "tree": "a021c4f9f9455a717fa7ec42a3c650ba251b1f84",
+  "tree_identical": true,
+  "implemented": [
+    "saves/resourcepacks/shaderpacks subitems open as hover floating layer",
+    "safe triangle corridor with 14px tolerance and 220ms close grace",
+    "drag pause, Esc/outside close, source-change cancellation",
+    "min_size removed from visible export options as redundant legacy content switch",
+    "super_compress renamed to EAPK2 高压缩 with container-only explanation",
+    "Tk and Web option wording aligned",
+    "submenu Playwright regression including 80ms edge jitter"
+  ],
+  "verification": {
+    "pytest_passed": 786,
+    "pytest_skipped": 1,
+    "safe_triangle_unit": "pass",
+    "submenu_hover": "pass",
+    "motion": 14,
+    "ui_interaction": "pass",
+    "ui_e2e": "pass",
+    "export_e2e": "pass",
+    "frontend_typecheck": true,
+    "frontend_build": true,
+    "windows_native": "24/24"
+  },
+  "ci": {
+    "windows_run": 46388394966,
+    "conclusion": "success",
+    "url": "https://github.com/456123739/pulses-easier-updates/actions/runs/46388394966"
+  },
+  "build": {
+    "file": "/home/admin/NS/deliver/2026-11-30-ux/pulses-easier-0.13.7-beta-win64.zip",
+    "size": 31950987,
+    "sha256": "00043dbe5d21ba152acd8546f60a84a1e28132c549a486a61ad450e6ea49a911",
+    "outer_artifact_sha256": "45998645e8c6845bd17b291653be2f5bfa1725a7dccf013ceea651411f16ae43",
+    "ci_artifact": "https://github.com/456123739/pulses-easier-updates/actions/runs/46388394966/artifacts/15361902326"
+  },
+  "limits": [
+    "140ms open / 220ms close values still need real-user handfeel tuning.",
+    "Playwright covers Chromium pointer geometry; a real Windows WebView2 diagonal hover check is still recommended.",
+    "Legacy min_size=True remains an ignored compatibility key; it is hidden and does not affect new exports."
+  ],
+  "ok": true
+}

@@ -6,8 +6,8 @@
   "source_repo": "https://github.com/456123739/pulses-easier-updates",
   "branch": "resources",
   "tag": "resources-2026-12",
-  "total_bytes": 114340502,
-  "total_files": 129,
+  "total_bytes": 114569316,
+  "total_files": 149,
   "items": [
     {
       "path": "releases/pulses-easier-download-engine-v0.2.3.zip",
@@ -927,6 +927,146 @@
       "group": "releases",
       "bytes": 31950394,
       "sha256": "dcf69471cdf5348ccda0ab84644c2e511855523821b03547549516ad5c8ab9bb",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/SHA256SUMS.txt",
+      "group": "artifacts",
+      "bytes": 102,
+      "sha256": "fa701a9d5f7ce601ed87a5b1f66c62d4bb9da3eab5292d408834ea64d7f9aec4",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/logs/artifact-download-aria8.log",
+      "group": "artifacts",
+      "bytes": 7118,
+      "sha256": "b18779a61cc92bbc4a8fc20ebf0b7c148058e2adec8e65315e10b7fffd30cc66",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/logs/artifact-download-single.log",
+      "group": "artifacts",
+      "bytes": 2608,
+      "sha256": "5af3fde659f9bcbfc916838e9b46a9ca92777dc0652f816663a2a7ed9335f005",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/logs/artifact-download.log",
+      "group": "artifacts",
+      "bytes": 4102,
+      "sha256": "02d416072dca656ae939eb3dca42871716bd6a47ffd89ad4bb129ab553aa0d1f",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/logs/export-e2e.log",
+      "group": "artifacts",
+      "bytes": 1447,
+      "sha256": "f2e51ed0bcaf3f5ecece86c4da4cc3bda1c0ad7b20ae086aac36b01da85ff296",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/logs/motion.log",
+      "group": "artifacts",
+      "bytes": 971,
+      "sha256": "e51eb396307fb89f72f3864ef11b1aef4c898e6ce6cf6dd3fdb413280485dee6",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/logs/pytest.log",
+      "group": "artifacts",
+      "bytes": 939,
+      "sha256": "6ade104bbb01bd1df27ae8be8e69ea8223208be0f6284a73fcb7844dd6a87c57",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/logs/ui-e2e.log",
+      "group": "artifacts",
+      "bytes": 7240,
+      "sha256": "977bcdd4c247ae4ecfbc6062f5877b1fc02a69c83801433a2da0dd376cf44d21",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/logs/windows-watch.log",
+      "group": "artifacts",
+      "bytes": 4779,
+      "sha256": "a7bcb1c67b08710b1946c62d9e5e5b015265e34a51e5376d18b0cea2293aa7d0",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/summary.json",
+      "group": "artifacts",
+      "bytes": 2102,
+      "sha256": "5c2905260c7c32f65edc05f3757c62026098a71ce79b12f250850a9cd4bff0bb",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/summary.json",
+      "group": "artifacts",
+      "bytes": 1300,
+      "sha256": "7b469100b399358da93817a994d75b3e30d19fbee5422d74dd4b8c2cf70c8a66",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/SHA256SUMS-v0.13.6.txt",
+      "group": "artifacts",
+      "bytes": 102,
+      "sha256": "74460273ac48f9124cb1c9327ead232710026f529d708b7e9dd0dc0682e9721b",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/SHA256SUMS-v0.13.7.txt",
+      "group": "artifacts",
+      "bytes": 102,
+      "sha256": "0c2cc707580c6c6b75cbfa9bf08b25972be72c56c315d6b7b386a5521602d54d",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/SHA256SUMS.txt",
+      "group": "artifacts",
+      "bytes": 102,
+      "sha256": "0c2cc707580c6c6b75cbfa9bf08b25972be72c56c315d6b7b386a5521602d54d",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/logs/windows-watch-final.log",
+      "group": "artifacts",
+      "bytes": 4786,
+      "sha256": "e1c8f9b9f554ae5efaa6419e72980b92c0f36f0d6dd8f4956ed91fc5c3ff00cb",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/logs/windows-watch-v0137.log",
+      "group": "artifacts",
+      "bytes": 4779,
+      "sha256": "203794f5ba7940165d613d430ab61d3272769f52b637c0bd9e3bd99b4107a844",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/logs/windows-watch.log",
+      "group": "artifacts",
+      "bytes": 2271,
+      "sha256": "ed9467c9a384da8ebf1e09a5fc9c87ea9497187051b0c73506c0b6e6631e5fc8",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/summary-v0.13.7.json",
+      "group": "artifacts",
+      "bytes": 2045,
+      "sha256": "a9117d663d5a81b90416503663146b284431740ff1e431246c6c3547a5f88f6d",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/summary.json",
+      "group": "artifacts",
+      "bytes": 2045,
+      "sha256": "a9117d663d5a81b90416503663146b284431740ff1e431246c6c3547a5f88f6d",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-12-13-selfevolve/evidence/submenu-hover-v0138.png",
+      "group": "artifacts",
+      "bytes": 179874,
+      "sha256": "e38bcb498803ac0951316c1e8d39f4347db96ffa34831beb30eb718e6acf1b63",
       "mtime": "2026-12-13"
     }
   ],
