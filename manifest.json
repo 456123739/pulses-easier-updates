@@ -6,8 +6,8 @@
   "source_repo": "https://github.com/456123739/pulses-easier-updates",
   "branch": "resources",
   "tag": "resources-2026-12",
-  "total_bytes": 48786050,
-  "total_files": 72,
+  "total_bytes": 50441010,
+  "total_files": 127,
   "items": [
     {
       "path": "releases/pulses-easier-download-engine-v0.2.3.zip",
@@ -528,6 +528,391 @@
       "group": "transcripts",
       "bytes": 1912,
       "sha256": "bbfcab6175eb0f972a1f0629535bacbc66f96d1a16eaf7df98fdbba73cb7ce02",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": ".git",
+      "group": ".git",
+      "bytes": 59,
+      "sha256": "e3ff6abe560c34c57b89f15a43266b7aa9ce2571ed65d52fa69ef05781942c3a",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "README.md",
+      "group": "README.md",
+      "bytes": 2010,
+      "sha256": "f16a381394d1b8427d5a027e2f18c08a607d06aa5f6e58eb66cb1f508f89fe2e",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "archive/2026-11-21-layer-variants.md",
+      "group": "archive",
+      "bytes": 1402,
+      "sha256": "4e25adfedd0c522908fbe029847dfaab1d0974c4925c7b02f397055cb3a964a8",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/REPORT.md",
+      "group": "artifacts",
+      "bytes": 4264,
+      "sha256": "82e4eef9069d40ce53f97b0fa0705d064afa047ad1b6739d808c72b02aa3e797",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/reports/branch.json",
+      "group": "artifacts",
+      "bytes": 246,
+      "sha256": "b53fa2bdd4d391a88ffba7b6ce60dede7b4da50060b9f3d31ed6177856507092",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/reports/push.log",
+      "group": "artifacts",
+      "bytes": 235,
+      "sha256": "fca8893c5fc142368a42f7bbdc4f03578e893e341d3d0cce36deaed103c89bb0",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/reports/windows-runs.json",
+      "group": "artifacts",
+      "bytes": 324,
+      "sha256": "aaf7ffcee7124010be38745fcc68622a43e2a920ebdc3377a29fc8c71274542c",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-audit/reports/windows-status.json",
+      "group": "artifacts",
+      "bytes": 3698,
+      "sha256": "d209fd19ab6c73ff215040aee0310284e3d0a08106379ae2ad7dc32bec9ffba1",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/REPORT.md",
+      "group": "artifacts",
+      "bytes": 3438,
+      "sha256": "156ac8abf27acf55ace0e84b00cf1bc64de4369efea3154f1f2b0652c7d09415",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/evidence/windows/e2e-ui.png",
+      "group": "artifacts",
+      "bytes": 121204,
+      "sha256": "89f83d6999d340b48350aa88e08c4af633d8d038d9d5c3a6c062f10ad70a05dd",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/evidence/windows/e2e-windows.png",
+      "group": "artifacts",
+      "bytes": 172342,
+      "sha256": "285a65283e4d6082d939ddadda8f0993fd3956a8c60690994b7d9d33baecd487",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/benchmark.txt",
+      "group": "artifacts",
+      "bytes": 246,
+      "sha256": "8d6157bd86b6cf4f4f81217b4ce957dab6b41a10707148e0638fb9ec8f928d04",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/branch.json",
+      "group": "artifacts",
+      "bytes": 257,
+      "sha256": "20bbaf4e67c9790dafe8e4bc5ac58b92600b1cbb7cfa7553d5433be8df0e7bf5",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/collect_windows.py",
+      "group": "artifacts",
+      "bytes": 4687,
+      "sha256": "e23887d0bdaf9ab5190faca0a84d59ec0eb795afb015b922231cd42bfefbdbe1",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/native/01-splash.png",
+      "group": "artifacts",
+      "bytes": 11292,
+      "sha256": "d2f70c3a8d5842b19d66c6aa97bf6adfb499a9c8ee94e665208be3d635b27afc",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/native/01b-expand.png",
+      "group": "artifacts",
+      "bytes": 13378,
+      "sha256": "de4726095b6919e1e74863bf999ed49a6dfd6e3237eab0953e2a587f091652ac",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/native/02-main.png",
+      "group": "artifacts",
+      "bytes": 66011,
+      "sha256": "5c9d1ee357e80eb556e197cca0dbc0aa4a0d239291f10244fdff618defcdb148",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/native/03-maximized.png",
+      "group": "artifacts",
+      "bytes": 67985,
+      "sha256": "e64502df15c895f1a45f327af743bfd5f3c7a4e0b819695bb72451f8f010a473",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/native/04-restored.png",
+      "group": "artifacts",
+      "bytes": 121010,
+      "sha256": "d0754f9087ce8177ebe6c5a647c290596a017660f270d625968cda2a5beea5cf",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/native/app-reduced.log",
+      "group": "artifacts",
+      "bytes": 716,
+      "sha256": "c7be5d9312d5e846d193dac94babc5b1f09496f1f11a49b7b9835cc94c3cf95a",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/native/app.log",
+      "group": "artifacts",
+      "bytes": 942,
+      "sha256": "75f9871a737824435fde04587a39e5481dd70e698818942d2c09f3c980d91a6f",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/native/report.json",
+      "group": "artifacts",
+      "bytes": 53212,
+      "sha256": "2d7dfb30c229b2e42422de5bc4f55c296291bdc55757e3886381e4b550ea93e3",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/push.log",
+      "group": "artifacts",
+      "bytes": 246,
+      "sha256": "33d8a83938e1e71eedd412a630407811623d08a8dafd61caed5dbfcbb19a4243",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/push_perf.py",
+      "group": "artifacts",
+      "bytes": 3440,
+      "sha256": "884b14af6f15282eb4a53171eb36764b5ba954c42bb25b58686f0e3003636e27",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/watch_ci.py",
+      "group": "artifacts",
+      "bytes": 1741,
+      "sha256": "589bdf9291fae2cf1727b3bbf93f640e71f174584ed419940f06ff8f9af20c35",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/windows-artifacts.json",
+      "group": "artifacts",
+      "bytes": 2590,
+      "sha256": "1ea4c2673bbc4c336b4a706a47f64e8b53f7ceea5529c90219f286afae903aad",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/windows-collect.log",
+      "group": "artifacts",
+      "bytes": 230,
+      "sha256": "07cae0df55b2d439c5c8ecd143f7cfa74a706977ef954b667cf6819e1f24ca45",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/windows-log.txt",
+      "group": "artifacts",
+      "bytes": 291314,
+      "sha256": "4a93b50ed5b1d8e39d598bf683e268402e673a204181180b1bac5fd364e9fc3b",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/windows-runs.json",
+      "group": "artifacts",
+      "bytes": 335,
+      "sha256": "be1aee17a20335d3e4b544c614591b049211be57a098755e1b8d540c608b3b1c",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/windows-status.json",
+      "group": "artifacts",
+      "bytes": 3698,
+      "sha256": "803bf1c7d6e8461bdde9bd39a164128970a01f74556e778e6b0cd0152202c087",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-folder-subset/reports/windows-watch.log",
+      "group": "artifacts",
+      "bytes": 4793,
+      "sha256": "e627c84081edaa14aa35214b382205108afda437665b192580e5586c87e24a18",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/REPORT-v0.13.6.md",
+      "group": "artifacts",
+      "bytes": 5183,
+      "sha256": "9d920642c85137efd82874aec565cec0ca043bb930ccf9307f961d2c9de0f47c",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/REPORT-v0.13.7.md",
+      "group": "artifacts",
+      "bytes": 4496,
+      "sha256": "7a60c460c8dc8c25e678fcaec769c67c0a66bc9d1cf7ca5ef3c392d552ae4575",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/REPORT.md",
+      "group": "artifacts",
+      "bytes": 4496,
+      "sha256": "7a60c460c8dc8c25e678fcaec769c67c0a66bc9d1cf7ca5ef3c392d552ae4575",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/evidence/developer-pending-v2.png",
+      "group": "artifacts",
+      "bytes": 126582,
+      "sha256": "0fb68341adcf4b2d3c96bfdcce6031a0666a2c95a2e2f2be7235257c9f3ee401",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/evidence/developer-pending.png",
+      "group": "artifacts",
+      "bytes": 126582,
+      "sha256": "0fb68341adcf4b2d3c96bfdcce6031a0666a2c95a2e2f2be7235257c9f3ee401",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/evidence/native-02-main-v0137.png",
+      "group": "artifacts",
+      "bytes": 66020,
+      "sha256": "5924f98495700e466f0e46424f058eaf3ca210a342574715218229fb48fa112e",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/evidence/submenu-hover.png",
+      "group": "artifacts",
+      "bytes": 152373,
+      "sha256": "fddf907396b44f4d32c633ebbd67913b590eced0f895885e803430418d0a5d10",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/branch-final.json",
+      "group": "artifacts",
+      "bytes": 255,
+      "sha256": "e440493007d8217e2e41ffa696d0d95d2be049121a3e43355eb773e0849e2590",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/branch-style.json",
+      "group": "artifacts",
+      "bytes": 255,
+      "sha256": "cd2badaa25f5d312188ffae881202cbf334d1cd7de46aea7b3c4566a40945e56",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/branch-v0137.json",
+      "group": "artifacts",
+      "bytes": 255,
+      "sha256": "f6d1eff54ed3d4d7108cc26147a36ddd5d591e8805cb989f6ca2a240c94ee63b",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/branch.json",
+      "group": "artifacts",
+      "bytes": 255,
+      "sha256": "13983f895ea71b4669592d2cee5feb3f1c78622b1f5eaa7d1a433f7a53933c1e",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/push-final.log",
+      "group": "artifacts",
+      "bytes": 244,
+      "sha256": "79e58f2151e6615cefd4fc5a53a311858c83b29af9a2d4117d71332d12bbb218",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/push-style.log",
+      "group": "artifacts",
+      "bytes": 244,
+      "sha256": "a16968afb6fa4629baff5d5d308a4b66ec9ba5c58bdc710d759759b3f3720ac6",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/push-v0137.log",
+      "group": "artifacts",
+      "bytes": 244,
+      "sha256": "d7256cddf9562ba60ffa79928f84c83a0775a04f01b50961f6be2245e6faf4d1",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/push.log",
+      "group": "artifacts",
+      "bytes": 244,
+      "sha256": "47bd218362aa242975a909c45565e4fbe78cc8e478ee49a9aa9ac7e0ffd83668",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/windows-runs-final.json",
+      "group": "artifacts",
+      "bytes": 669,
+      "sha256": "9268d88202ae2e11a1a2a20e484a223d784a94545c615d741dc2b57e520d626f",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/windows-runs-v0137.json",
+      "group": "artifacts",
+      "bytes": 1011,
+      "sha256": "26411d3ccf2fcdb9dd265835d337728ae521e01457d2d7bf664772a983f3327e",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/windows-runs.json",
+      "group": "artifacts",
+      "bytes": 333,
+      "sha256": "fbba6786c81351d8316282b16f8148bf4e70aff3512e7c532dc79523f9108b38",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-11-30-ux/reports/windows-status.json",
+      "group": "artifacts",
+      "bytes": 3698,
+      "sha256": "38be605da77eea199ec26357a5962b87958b3b2f0dbf3b30e8e343e0c1b98daa",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-12-13-selfevolve/REPORT.md",
+      "group": "artifacts",
+      "bytes": 8256,
+      "sha256": "c6f751c440975cd73e86a96bbadc7991a3f31ee6e641a054d55caa538b6d5ae7",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-12-13-selfevolve/evidence/tree-capped.png",
+      "group": "artifacts",
+      "bytes": 104921,
+      "sha256": "8deac70b9524e790b5b63fd0875929a6ae7d6d345c09e3e817a83dd686bcdde9",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-12-13-selfevolve/evidence/tree-collapsed.png",
+      "group": "artifacts",
+      "bytes": 90686,
+      "sha256": "6cbacd38f4f1c2cfae31a59f197146352d110eb1fa95b544b4a5c2378be9d3e4",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-12-13-selfevolve/reports/push.log",
+      "group": "artifacts",
+      "bytes": 82,
+      "sha256": "596c38765602802c2c370e1031846aa9fcfca56ae57483cf1a2da3d07225c715",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "artifacts/2026-12-13-deliver/2026-12-13-selfevolve/reports/windows-run.json",
+      "group": "artifacts",
+      "bytes": 231,
+      "sha256": "6cd48b8e9e87625a84258aaee5ab9e59fcfc4dc9465bc854108faeef3e291fd4",
       "mtime": "2026-12-13"
     }
   ],

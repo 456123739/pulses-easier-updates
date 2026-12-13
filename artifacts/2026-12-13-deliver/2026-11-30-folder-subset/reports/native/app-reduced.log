@@ -1,0 +1,14 @@
+[04:48:39] run: frozen=True exe=D:\a\pulses-easier-updates\pulses-easier-updates\dist\Pulses Easier\Pulses Easier.exe
+[04:48:39] webview ?
+[04:48:39] target=D:\a\pulses-easier-updates\pulses-easier-updates\dist\Pulses Easier\_internal\web\dist\index.html
+[04:48:39] window-created
+[04:48:40] window-hwnd=328586
+[04:48:40] page-shown
+[04:48:40] window-rounding=region
+[04:48:41] page-ready(page-call)
+[04:48:41] external-drop allow=True (control/UI)
+[04:48:41] drop handlers bound
+[04:48:41] window-expand request animate=False target=(944, 668)
+[04:48:41] window-expand complete animate=False target=(944, 668) elapsed_ms=8.6
+[04:48:45] visible-check 6s shown=True viewable=?
+[04:48:46] start-returned

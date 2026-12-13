@@ -79,6 +79,18 @@
 | `transcripts/2026-12-13-session-44f30c43.jsonl.zst` | 4.12 MB | 2026-12-13 | `c4affc31cdbdd165…` |
 | `transcripts/README.md` | 0.00 MB | 2026-12-13 | `bbfcab6175eb0f97…` |
 
+### 交付证据（2026-12-13 追加）
+
+`artifacts/2026-12-13-deliver/` 是 11-30 ~ 12-13 几次交付的**报告与证据**
+（REPORT.md、reports/、evidence/，共 52 个文件 / 1.8 MB）。
+
+被刻意排除的（可重建、不归档）：
+
+* `build/` 与 `build-v0137/`：PyInstaller 构建目录，从对应 tag 重新打包即可
+* `pulses-easier-0.13.*-beta-win64.zip`：**0.13.7 已挂到 Release**
+  （`v0.13.7`，sha256 `00043dbe5d21ba15…`）；0.13.5 / 0.13.6 是中间产物，已被 0.13.7 取代
+
+
 ## 怎么取用
 
 ```bash

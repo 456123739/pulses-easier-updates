@@ -1,0 +1,1 @@
+{'fast_same': True, 'legacy_direct_same': False, 'legacy_content_diff': (False, True), 'files_package': 1200, 'files_extra': 600, 'fast_s': 0.0852, 'legacy_hash_s': 0.1104, 'legacy_content_diff_s': 0.1196, 'legacy_total_s': 0.23, 'speedup': 2.7}

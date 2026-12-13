@@ -1,0 +1,14 @@
+[04:48:26] run: frozen=True exe=D:\a\pulses-easier-updates\pulses-easier-updates\dist\Pulses Easier\Pulses Easier.exe
+[04:48:26] webview ?
+[04:48:26] target=D:\a\pulses-easier-updates\pulses-easier-updates\dist\Pulses Easier\_internal\web\dist\index.html
+[04:48:26] window-created
+[04:48:27] window-hwnd=393586
+[04:48:27] page-shown
+[04:48:27] window-rounding=region
+[04:48:28] page-ready(page-call)
+[04:48:28] external-drop allow=True (control/UI)
+[04:48:29] drop handlers bound
+[04:48:29] window-expand request animate=True target=(944, 668)
+[04:48:29] window-expand complete animate=True target=(944, 668) elapsed_ms=561.8
+[04:48:32] visible-check 6s shown=True viewable=?
+[04:48:36] watchdog 10s loaded=True url=http://127.0.0.1:32759/index.html readyState=complete body='Pulses Easier\nProduced by Pulses0 Studio\n当前整合包\n未选择\n点击更换 · 也可在右侧直接拖入\n最近打开\n清空记录\n暂无'
