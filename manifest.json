@@ -6,8 +6,8 @@
   "source_repo": "https://github.com/456123739/pulses-easier-updates",
   "branch": "resources",
   "tag": "resources-2026-12",
-  "total_bytes": 50441010,
-  "total_files": 127,
+  "total_bytes": 114340502,
+  "total_files": 129,
   "items": [
     {
       "path": "releases/pulses-easier-download-engine-v0.2.3.zip",
@@ -913,6 +913,20 @@
       "group": "artifacts",
       "bytes": 231,
       "sha256": "6cd48b8e9e87625a84258aaee5ab9e59fcfc4dc9465bc854108faeef3e291fd4",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "releases/pulses-easier-0.13.5-beta-win64.zip",
+      "group": "releases",
+      "bytes": 31949098,
+      "sha256": "f1cedf9072560c88792222e2385e848bdc111a9b82d6a5019ba9b26ea401f0fb",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "releases/pulses-easier-0.13.6-beta-win64.zip",
+      "group": "releases",
+      "bytes": 31950394,
+      "sha256": "dcf69471cdf5348ccda0ab84644c2e511855523821b03547549516ad5c8ab9bb",
       "mtime": "2026-12-13"
     }
   ],
