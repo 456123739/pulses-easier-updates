@@ -144,7 +144,7 @@ export default function Floating3DLayer({
 
   const sync = useCallback(() => {
     if (!anchor || movedRef.current) return
-    setPos(computePos(anchor, width, height, overlap))
+    setPos(computePos(anchor, width, measuredHeightRef.current || height, overlap))
   }, [anchor, width, height, overlap])
 
   // 不用 offsetWidth/offsetHeight：那会强制同步布局，拖动时每帧两次。
@@ -239,7 +239,7 @@ export default function Floating3DLayer({
       rafRef.current = 0
     }
     if (open) {
-      setPos(computePos(anchor!, width, height, overlap))
+      setPos(computePos(anchor!, width, measuredHeightRef.current || height, overlap))
       updateConnector()
     }
     // anchor 换人时才重置；width/height 变化走下面的常规同步
@@ -269,8 +269,9 @@ export default function Floating3DLayer({
     }
   }, [open, sync, updateConnector, measureAnchor])
 
-  // 真实高度：内容渲染完再定位，避免"估高"把浮层顶到屏幕上方
-  useEffect(() => {
+  // 真实高度：内容渲染完再定位，避免"估高"把浮层顶到屏幕上方。
+  // 必须是 layout effect：等浏览器绘制后再量，第一帧就会按估高画到窗外。
+  useLayoutEffect(() => {
     if (!open) return
     const el = bodyRef.current
     if (!el) return
@@ -316,6 +317,23 @@ export default function Floating3DLayer({
       window.removeEventListener('scroll', schedule, true)
     }
   }, [open, pos, height])
+
+  // 兜底：内容真实高度可能晚一帧才知道。已知会超出视口时把自己推回来，
+  // 绝不让面板底部（"已选 4.00 KB"/按钮）落在窗口外。
+  useLayoutEffect(() => {
+    if (!open || movedRef.current) return
+    const host = hostRef.current
+    if (!host) return
+    const r = host.getBoundingClientRect()
+    const dy = Math.max(0, r.bottom - (window.innerHeight - EDGE))
+    const dx = Math.max(0, r.right - (window.innerWidth - EDGE))
+    if (dy <= 0 && dx <= 0) return
+    setPos((prev) => prev && {
+      ...prev,
+      top: Math.max(EDGE, prev.top - dy),
+      left: Math.max(EDGE, prev.left - dx),
+    })
+  }, [open, height, pos])
 
   useEffect(() => {
     if (!open) return
