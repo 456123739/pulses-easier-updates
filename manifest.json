@@ -1,13 +1,13 @@
 {
   "archive": "pulses-easier-resources",
-  "version": "2026-11",
-  "created": "2026-11-15",
+  "version": "2026-12",
+  "created": "2026-12-13",
   "source_commit": "c740101",
   "source_repo": "https://github.com/456123739/pulses-easier-updates",
   "branch": "resources",
-  "tag": "resources-2026-11",
-  "total_bytes": 44461444,
-  "total_files": 70,
+  "tag": "resources-2026-12",
+  "total_bytes": 48786050,
+  "total_files": 72,
   "items": [
     {
       "path": "releases/pulses-easier-download-engine-v0.2.3.zip",
@@ -515,6 +515,20 @@
       "sha256": "07b8e5f32d9006837cdfae0e37bbbb4e08547c0c1508ad937f36ddb3724908bb",
       "mtime": "2026-11-08",
       "purpose": "e2e 界面截图"
+    },
+    {
+      "path": "transcripts/2026-12-13-session-44f30c43.jsonl.zst",
+      "group": "transcripts",
+      "bytes": 4322694,
+      "sha256": "c4affc31cdbdd1657b793f5c8d78cb6743e048089315330d7eef246478518717",
+      "mtime": "2026-12-13"
+    },
+    {
+      "path": "transcripts/README.md",
+      "group": "transcripts",
+      "bytes": 1912,
+      "sha256": "bbfcab6175eb0f972a1f0629535bacbc66f96d1a16eaf7df98fdbba73cb7ce02",
+      "mtime": "2026-12-13"
     }
   ],
   "rounds": [

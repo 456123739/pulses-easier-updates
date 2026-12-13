@@ -1,12 +1,12 @@
-# 资源归档 · 2026-11
+# 资源归档 · 2026-12
 
 本分支只存放**体积大、平时用不到、但需要长期保留**的构建产物与历史日志。
 源码主分支 `main` 不含这些文件（见根目录 `.gitignore` 的 `release/`）。
 
-* 归档批次：**2026-11**（tag `resources-2026-11`）
-* 归档时间：2026-11-15
-* 对应源码提交：`c740101`
-* 文件数 / 总大小：**53 个 / 40.3 MB**
+* 归档批次：**2026-12**（tag `resources-2026-12`，上一批为 `resources-2026-11`）
+* 归档时间：2026-12-13
+* 对应源码提交：`a513606`（v0.13.7）
+* 文件数 / 总大小：**72 个 / 46.5 MB**
 * 机器可读清单：[`manifest.json`](manifest.json)（含每个文件的 sha256）
 
 ## 内容
@@ -66,6 +66,18 @@
 | `logs/v0.5.0-realworld-rotate.log` | 0.01 MB | 2026-10-06 | `eb724ce8e418ffc6…` |
 | `logs/v0.5.0-realworld.log` | 0.01 MB | 2026-10-06 | `d93d345d07ec88e8…` |
 | `logs/verify-release-v0.3.0.log` | 0.00 MB | 2026-10-05 | `bbd56be03f655af1…` |
+
+### 2026-12 新增
+
+| 路径 | 大小 | 说明 |
+|---|---|---|
+| `transcripts/2026-12-13-session-44f30c43.jsonl.zst` | 4.12 MB | 0.9.0 → 0.13.7 的逐条会话记录（12,852 事件，已脱敏）；格式见同目录 `README.md` |
+| `transcripts/README.md` | 1.9 KB | 记录格式与脱敏范围说明 |
+
+对应源码：`main` @ `a513606`（v0.13.7，项目冻结）。人读版归档见源码树
+`docs/session-archive/2026-12-13-会话归档.md`。
+| `transcripts/2026-12-13-session-44f30c43.jsonl.zst` | 4.12 MB | 2026-12-13 | `c4affc31cdbdd165…` |
+| `transcripts/README.md` | 0.00 MB | 2026-12-13 | `bbfcab6175eb0f97…` |
 
 ## 怎么取用
 
