@@ -2,18 +2,21 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useState } from 'react'
 import wordmark from '@/assets/wordmark.png'
 import { invoke, pickPath } from '@/bridge'
-import type { AppState } from '@/bridge/protocol'
+import type { AppState, RecentPack } from '@/bridge/protocol'
 import { useApp } from '@/store/app'
 import { useUi } from '@/store/ui'
 import RoleSwitch from './RoleSwitch'
 import styles from './Sidebar.module.css'
+
+/** 选择器返回稳定引用，否则 state 为空时每次快照都算"变了"（React #185）。 */
+const NO_RECENT: RecentPack[] = []
 
 export default function Sidebar() {
   const role = useApp((s) => s.state?.role ?? 'player')
   const devName = useApp((s) => s.state?.dev?.instance?.name
     ?? s.state?.dev?.source?.name)
   const packName = useApp((s) => s.state?.pack?.name)
-  const allRecent = useApp((s) => s.state?.recent ?? [])
+  const allRecent = useApp((s) => s.state?.recent ?? NO_RECENT)
   const recent = role === 'developer'
     ? allRecent
     : allRecent.filter((r) => !/\.(zip|mrpack)$/i.test(r.path))

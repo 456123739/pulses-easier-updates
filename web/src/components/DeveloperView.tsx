@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke, pickPath } from '@/bridge'
-import type { AppState, DevSnapshot, DevStrategy } from '@/bridge/protocol'
-import { isInSafeRegion, type RectLike } from '@/lib/safeTriangle'
+import type { AppState, DevSnapshot, DevStrategy, RecentPack } from '@/bridge/protocol'
+import { isInSafeRegion, pointInRect, type RectLike } from '@/lib/safeTriangle'
 import { useApp } from '@/store/app'
 import { useUi } from '@/store/ui'
 import DropZone from './DropZone'
@@ -11,6 +11,9 @@ import SpecialPeek from './SpecialPeek'
 import SubScopeLayer from './SubScopeLayer'
 import styles from './DeveloperView.module.css'
 
+
+/** 稳定的空数组：选择器每次返回新 [] 会让 useSyncExternalStore 无限重渲（React #185）。 */
+const NO_RECENT: RecentPack[] = []
 
 const OPTIONS = [
   { id: 'include_hashes', label: '写入文件哈希', desc: '更新时可以逐文件校验，强烈建议保留' },
@@ -74,6 +77,7 @@ export default function DeveloperView() {
   const peekOpen = useRef<number | null>(null)
   const peekClose = useRef<number | null>(null)
   const peekLayer = useRef<RectLike | null>(null)
+  const peekAnchorRect = useRef<RectLike | null>(null)
   const [pendingOp, setPendingOp] = useState<{ key: string; label: string } | null>(null)
   const pendingRef = useRef<string | null>(null)
   // saves / resourcepacks / shaderpacks 的子项：父行悬停后浮出，
@@ -83,6 +87,11 @@ export default function DeveloperView() {
   const subClose = useRef<number | null>(null)
   const subLayer = useRef<RectLike | null>(null)
   const subDragging = useRef(false)
+  const subHoverName = useRef('')
+  const rowsRef = useRef<HTMLDivElement | null>(null)
+  const rowsRect = useRef<RectLike | null>(null)
+  // 锚点矩形缓存：pointermove 不能每条都读布局（否则拖动/移动时强制重排）
+  const subAnchorRect = useRef<RectLike | null>(null)
 
   const beginPending = (key: string, label: string): boolean => {
     if (pendingRef.current) return false
@@ -105,15 +114,22 @@ export default function DeveloperView() {
   const hoverPeek = (key: string, anchor: HTMLElement) => {
     clearPeek()
     peekLayer.current = null
-    peekOpen.current = window.setTimeout(() => setPeek({ key, anchor }), 170)
+    peekOpen.current = window.setTimeout(() => {
+      const r = anchor.getBoundingClientRect()
+      peekAnchorRect.current = {
+        left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+        width: r.width, height: r.height,
+      }
+      setPeek({ key, anchor })
+    }, 170)
   }
 
   const leavePeek = (event: React.PointerEvent) => {
     clearPeek()
     const point = { x: event.clientX, y: event.clientY }
     // 指针从主条目斜着走向子菜单时，不把中间的间隙当成离开。
-    if (peek && peekLayer.current
-        && isInSafeRegion(peek.anchor.getBoundingClientRect(), peekLayer.current, point, 12)) {
+    if (peek && peekLayer.current && peekAnchorRect.current
+        && isInSafeRegion(peekAnchorRect.current, peekLayer.current, point, 12)) {
       return
     }
     peekClose.current = window.setTimeout(() => setPeek(null), 180)
@@ -127,7 +143,8 @@ export default function DeveloperView() {
       const layer = peekLayer.current
       if (!layer) return
       const point = { x: event.clientX, y: event.clientY }
-      if (isInSafeRegion(peek.anchor.getBoundingClientRect(), layer, point, 12)) {
+      if (peekAnchorRect.current
+          && isInSafeRegion(peekAnchorRect.current, layer, point, 12)) {
         if (peekClose.current !== null) {
           window.clearTimeout(peekClose.current)
           peekClose.current = null
@@ -150,6 +167,7 @@ export default function DeveloperView() {
   }
 
   const hoverSub = (name: string, anchor: HTMLElement) => {
+    subHoverName.current = name
     const same = subMenu?.name === name
     clearSubTimers()
     if (same) return
@@ -157,34 +175,60 @@ export default function DeveloperView() {
     subOpen.current = window.setTimeout(() => setSubMenu({ name, anchor }), 140)
   }
 
-  const leaveSub = (event: React.PointerEvent) => {
-    clearSubTimers()
-    if (!subMenu || subDragging.current) return
-    const point = { x: event.clientX, y: event.clientY }
-    if (subLayer.current
-        && isInSafeRegion(subMenu.anchor.getBoundingClientRect(), subLayer.current, point, 14)) {
-      return
-    }
-    // 220ms：给鼠标在浮层边缘轻微抖动留缓冲，不把微小偏移当成离开。
-    subClose.current = window.setTimeout(() => setSubMenu(null), 220)
-  }
+  // 关闭只由窗口级 pointermove 决定（见下面的 effect）：
+  // 行上的 pointerleave 会早于/晚于相邻行的 enter 触发，在那里排定时器
+  // 会造成"换行闪一下"。拖动期间也不该因为离开行而收起。
 
   const closeSub = () => {
     clearSubTimers()
+    const anchorEl = subMenu?.anchor
     subLayer.current = null
+    subAnchorRect.current = null
     subDragging.current = false
     setSubMenu(null)
+    // 键盘用户关掉浮层后要回到触发的行，而不是被丢到页面开头
+    if (anchorEl?.isConnected) anchorEl.focus?.()
   }
 
   // 浮层打开后继续跟踪真实指针；安全三角内取消关闭，走出去才收起。
   useEffect(() => {
     if (!subMenu) return
+    const measure = () => {
+      if (subMenu.anchor.isConnected) {
+        const r = subMenu.anchor.getBoundingClientRect()
+        subAnchorRect.current = {
+          left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+          width: r.width, height: r.height,
+        }
+      }
+      const list = rowsRef.current
+      if (list) {
+        const r = list.getBoundingClientRect()
+        rowsRect.current = {
+          left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+          width: r.width, height: r.height,
+        }
+      }
+    }
+    measure()
+    let raf = 0
+    const schedule = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(measure)
+    }
+    window.addEventListener('scroll', schedule, true)
+    window.addEventListener('resize', schedule)
+
     const onMove = (event: PointerEvent) => {
       if (subDragging.current) return
       const layer = subLayer.current
       if (!layer) return
       const point = { x: event.clientX, y: event.clientY }
-      if (isInSafeRegion(subMenu.anchor.getBoundingClientRect(), layer, point, 14)) {
+      // 在行列表内移动（从 A 行去 B 行）也算"还在菜单里"：
+      // 这段时间不关，等 B 行自己的 140ms 打开定时器把内容换过去。
+      const inList = rowsRect.current && pointInRect(point, rowsRect.current, 6)
+      if (inList || (subAnchorRect.current
+          && isInSafeRegion(subAnchorRect.current, layer, point, 14))) {
         if (subClose.current !== null) {
           window.clearTimeout(subClose.current)
           subClose.current = null
@@ -192,11 +236,21 @@ export default function DeveloperView() {
         return
       }
       if (subClose.current === null) {
-        subClose.current = window.setTimeout(() => setSubMenu(null), 220)
+        subClose.current = window.setTimeout(() => {
+          subClose.current = null
+          // 另一行已经在排队打开（140ms）时不要先关：否则会"关→开"闪一下。
+          if (subOpen.current !== null) return
+          setSubMenu(null)
+        }, 220)
       }
     }
     window.addEventListener('pointermove', onMove, { passive: true })
-    return () => window.removeEventListener('pointermove', onMove)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('scroll', schedule, true)
+      window.removeEventListener('resize', schedule)
+      window.removeEventListener('pointermove', onMove)
+    }
   }, [subMenu])
 
   const setSub = async (path: string, checked?: boolean, strategy?: string) => {
@@ -229,7 +283,7 @@ export default function DeveloperView() {
     }
   }
 
-  const recent = useApp((s) => s.state?.recent ?? [])
+  const recent = useApp((s) => s.state?.recent ?? NO_RECENT)
   const instance = dev?.instance ?? null
   const specials = dev?.specials ?? []
   const exporting = dev?.phase === 'exporting'
@@ -604,7 +658,7 @@ export default function DeveloperView() {
               )}
             </span>
           </div>
-          <div className={`${styles.rows} scroll`}>
+          <div className={`${styles.rows} scroll`} ref={rowsRef}>
             {stage === 'strategy' && (
               <div className={styles.confirm}>
                 <div className={styles.confirmGrid}>
@@ -647,16 +701,25 @@ export default function DeveloperView() {
                       data-on={selected}
                       aria-label={row.name}
                       aria-expanded={hasSubs ? isSubOpen : undefined}
+                      data-layer-toggle={hasSubs ? 'true' : undefined}
                       onPointerEnter={hasSubs ? (event) => hoverSub(row.name, event.currentTarget) : undefined}
-                      onPointerLeave={hasSubs ? leaveSub : undefined}
                       aria-controls={hasSubs ? `scope-children-${row.name}` : undefined}
                       onClick={(event) => {
                         if (hasSubs) {
-                          if (!isSubOpen) {
-                            clearSubTimers()
-                            subLayer.current = null
-                            setSubMenu({ name: row.name, anchor: event.currentTarget })
+                          if (isSubOpen) {
+                            closeSub()          // 再点一次 = 收起（以前会"关了又开"）
+                            return
                           }
+                          clearSubTimers()
+                          subLayer.current = null
+                          const anchorEl = event.currentTarget
+                          setSubMenu({ name: row.name, anchor: anchorEl })
+                          requestAnimationFrame(() => {
+                            document
+                              .querySelector<HTMLButtonElement>(
+                                '[data-kind="sub"] button, [data-kind="sub"] [role="switch"]')
+                              ?.focus()
+                          })
                           return
                         }
                         if (stage === 'scope') toggleScope(row.name)
@@ -708,7 +771,6 @@ export default function DeveloperView() {
             anchor={subMenu?.anchor ?? null}
             onRequestClose={closeSub}
             onPointerEnter={clearSubTimers}
-            onPointerLeave={leaveSub}
             onDragChange={(dragging) => {
               subDragging.current = dragging
               if (dragging) clearSubTimers()

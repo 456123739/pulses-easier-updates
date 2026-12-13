@@ -318,7 +318,7 @@
   border-radius: 8px;
   /* 长列表：浏览器只渲染视口附近的行 */
   content-visibility: auto;
-  contain-intrinsic-size: 32px;
+  contain-intrinsic-size: auto 32px;
 }
 .row:hover {
   background: rgba(255, 255, 255, 0.035);
@@ -387,15 +387,6 @@
   height: 100%;
   background: var(--c-accent);
   transition: width var(--dur-base) var(--ease-out);
-}
-
-.pickRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 2px;
-  min-height: 22px;
 }
 
 .actions {

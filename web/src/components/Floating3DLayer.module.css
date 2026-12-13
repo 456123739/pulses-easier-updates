@@ -12,7 +12,6 @@
 .body {
   pointer-events: auto;
   position: relative;
-  will-change: transform, opacity;
 }
 
 /* 叠片：只做观感，不接指针 */

@@ -420,6 +420,49 @@ class TestParts(TestBase):
                          "已有完整 .part 却仍然发起了请求")
 
 
+class TestKeptParts(TestBase):
+    """失败后的 .part 必须留着：以前 finally 一律清掉，续传永远从 0 开始。"""
+
+    def _seed_part(self, data: bytes, rel: str):
+        target = self.tmp / rel
+        part = target.with_suffix(target.suffix + ".part")
+        head = len(data) // 2
+        part.write_bytes(data[:head])
+        dl._save_ranges(part, [(0, head - 1)], len(data))
+        return part, head
+
+    def test_failed_attempt_keeps_part(self):
+        data = payload("keep", 256 * 1024)
+        part, _head = self._seed_part(data, "keep.bin")
+        task = self.task("keep.bin",
+                         [self.srv.url("boom", "keep", len(data))], data=data)
+        outcome = dl._attempt_file(task, self.tmp, None, lambda: False,
+                                   opts_now())
+        self.assertFalse(outcome.ok)
+        self.assertTrue(outcome.keep_parts)
+        self.assertTrue(part.exists(), "失败后 .part 被删，下次只能从 0 重下")
+        self.assertTrue(part.with_name(part.name + ".meta").exists(),
+                        "失败后 .part.meta 被删，断点信息丢失")
+
+    def test_kept_part_is_reused_by_next_run(self):
+        data = payload("keep2", 512 * 1024)
+        part, head = self._seed_part(data, "keep2.bin")
+        failing = self.task("keep2.bin",
+                            [self.srv.url("boom", "keep2", len(data))],
+                            data=data)
+        dl._attempt_file(failing, self.tmp, None, lambda: False, opts_now())
+        self.assertTrue(part.exists())
+
+        res = self.run_dl([self.task(
+            "keep2.bin", [self.srv.url("data", "keep2", len(data))],
+            data=data)])
+        self.assertTrue(res[0].ok, res[0].error)
+        self.assert_content("keep2.bin", data)
+        self.assertTrue(any(r.startswith(f"bytes={head}-")
+                            for r in STATS.ranges),
+                        f"没有从保留的断点续传：{STATS.ranges}")
+
+
 # ======================================================================
 # 5. 哈希与进度
 # ======================================================================

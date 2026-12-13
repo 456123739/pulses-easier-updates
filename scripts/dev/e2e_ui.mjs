@@ -766,9 +766,13 @@ async function downloadSuite() {
   }, 40000)
   check(stopped === 'idle', '中止后状态回到空闲（不卡死）', JSON.stringify(stopped))
   const afterAbort = await flowState()
-  check((afterAbort?.pending ?? []).length > 0, '中止后进入"待补入"',
-        JSON.stringify(afterAbort))
-  check(await waitBody(/还差 \d+ 个文件/), '界面提示还差文件')
+  // 主动停止不是失败：不进待补入，也不会被"放弃"永久剔除
+  check((afterAbort?.pending ?? []).length === 0, '主动停止不产生待补入',
+        JSON.stringify(afterAbort?.pending))
+  check(await waitBody(/已停止下载/), '界面提示已停止下载')
+  check(!(await waitBody(/还差 \d+ 个文件/)), '停止后不显示"还差文件"')
+  check(((afterAbort?.resume?.total ?? 0) > 0), '停止后仍保留续传记录',
+        JSON.stringify(afterAbort?.resume))
   const guardAborted = await closeGuard()
   check(guardAborted?.data?.blocked === false, '中止后可以正常关窗（守卫放行）',
         JSON.stringify(guardAborted?.data))

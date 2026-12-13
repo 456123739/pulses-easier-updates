@@ -47,6 +47,7 @@ function ToolButton({ label, hint, on = false, disabled = false, onClick }: Tool
       data-on={on}
       title={hint}
       aria-label={hint}
+      aria-pressed={on}
       disabled={disabled}
       onClick={onClick}
     >

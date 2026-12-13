@@ -642,6 +642,35 @@ class TestRecordedHashes(_Base):
         self.assertEqual(len(missing.modified), 1)
 
 
+class TestReplaceDirSafety(_Base):
+    def test_empty_source_dir_never_wipes_local(self):
+        """来源目录"存在但空"时不能清空玩家目录（以前会静默清空并返回成功）。"""
+        from app.config import Strategy
+        from app.core.updater import _replace_dir
+
+        class EmptySource:
+            def walk_dir(self, rel):
+                return [], []
+
+            def has_dir(self, rel):
+                return True
+
+            def take(self, *a, **kw):        # pragma: no cover - 不应被调用
+                raise AssertionError("空来源不该搬任何文件")
+
+        inst = self.tmp / "inst"
+        _write(inst / "config" / "player.toml", "mine = 1\n")
+        _write(inst / "config" / "keep.json", "{}")
+        ok, res = _replace_dir(Path("config"), Strategy.FULL_MATCH, inst,
+                              EmptySource(), lambda *a: None,
+                              chunk_bytes=4096, pace_ms=0)
+        self.assertTrue(ok)
+        self.assertFalse(res.moved)
+        self.assertEqual((inst / "config" / "player.toml").read_text(),
+                         "mine = 1\n", "本地目录被空来源清空了")
+        self.assertTrue((inst / "config" / "keep.json").is_file())
+
+
 # ======================================================================
 # 校验 / 检查点
 # ======================================================================

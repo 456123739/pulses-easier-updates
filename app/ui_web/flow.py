@@ -17,6 +17,7 @@ Tk 界面那套流程（player_view.py，约 3000 行）把"流程"和"控件"�
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -134,6 +135,7 @@ class Flow:
         self.error: str | None = None
 
         self._temp: Path | None = None
+        self._resume_lock = threading.Lock()
         self._pack_lock: pack_lock.PackLock | None = None
         self._snapshot: dict[str, tuple[int, int]] | None = None
         self._thread: threading.Thread | None = None
@@ -344,8 +346,11 @@ class Flow:
     # 比对
     # ------------------------------------------------------------------
     def start_scan(self, strategies: dict | None = None,
-                   checked: dict | None = None) -> dict:
-        if self.busy():
+                   checked: dict | None = None, *,
+                   resume: bool = False) -> dict:
+        # phase 已回 idle 时上一轮 worker 可能还在收尾：此时覆盖 _thread
+        # 会让旧 worker 占着的 flock 挡住新 worker，产生"另一个窗口在扫描"的假错误。
+        if self._transition_busy():
             raise FlowError("正在处理中")
         if self.pack_root is None:
             raise FlowError("尚未选择整合包")
@@ -355,16 +360,22 @@ class Flow:
             self.strategies.update(strategies)
         if checked:
             self.checked.update(checked)
-        self._begin_scan_worker()
+        self._begin_scan_worker(resume=resume)
         return {"started": True}
 
-    def _prepare_scan(self) -> None:
+    def _prepare_scan(self, *, resume: bool = False) -> None:
         self.phase = PHASE_SCAN
         self.error = None
         self._abort.clear()
+        if not resume:
+            # 上一次续传没走完就失败时，标志会残留；普通"比对变更"绝不能
+            # 因为残留标志直接写盘。只有 resume 自己传 resume=True 才保留。
+            self._resume_pending = False
+        # 比对期间界面要知道"在忙"：少了这次推送，玩家能反复点比对。
+        self.controller.push_state()
 
-    def _begin_scan_worker(self) -> None:
-        self._prepare_scan()
+    def _begin_scan_worker(self, *, resume: bool = False) -> None:
+        self._prepare_scan(resume=resume)
         self._thread = threading.Thread(target=self._scan_worker, daemon=True)
         self._thread.start()
 
@@ -429,7 +440,12 @@ class Flow:
                     self.bus.log(recover_mod.summary(stats), "WARNING")
             except Exception as exc:                       # noqa: BLE001
                 self.bus.log(f"清理上次残留失败：{exc}", "WARNING")
+            # 每次比对换一份解压目录：旧的必须删掉，否则每点一次"比对"
+            # 就泄漏一整个解压后的更新包（几百 MB）。
+            old_temp = self._temp
             self._temp = Path(tempfile.mkdtemp(prefix="pe-web-"))
+            if old_temp is not None and old_temp != self._temp:
+                shutil.rmtree(old_temp, ignore_errors=True)
             prefix, _standard, zip_tops, _names = _zip_layout(zpath)
             content_root = (self._temp / prefix) if prefix else self._temp
             self.bus.progress("scan", "正在读更新包…", 0.02)
@@ -671,8 +687,10 @@ class Flow:
                         p = str(item.get("path", ""))
                         if p:
                             merged[p] = item
-            except Exception:                               # noqa: BLE001
-                merged = {}
+            except Exception as exc:                        # noqa: BLE001
+                # 以前这里静默 merged={} → 一个文件都不下载也不报错。
+                self.bus.log(f"读取更新包索引失败：{exc}", "ERROR")
+                raise FlowError(f"读取更新包索引失败：{exc}") from exc
 
         cache = self.controller.cache_root()
         tasks: list[DownloadTask] = []
@@ -785,6 +803,17 @@ class Flow:
                     on_file_done=self._note_done,
                     should_abort=self._abort.is_set)
                 self.results = results
+                aborted = self._abort.is_set() or any(
+                    getattr(r, "aborted", False) for r in results)
+                if aborted:
+                    # 用户按了停止：这不是"下载失败"，不能进待补入列表，
+                    # 更不能被"放弃"永久剔除，否则下次写入会静默少装模组。
+                    self.phase = PHASE_IDLE
+                    self.pending = []
+                    self.bus.progress("download", "", 0.0)
+                    self.bus.log("已停止下载（已下载的缓存保留）", "WARNING")
+                    self.controller.push_state()
+                    return
                 failed = [r for r in results if not getattr(r, "ok", True)]
                 if failed:
                     self.pending = [
@@ -925,8 +954,14 @@ class Flow:
                 "given_up": sorted(self._given_up),
                 "total": len(self.tasks),
             }
-            self._resume_file().write_text(
-                json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            # 多线程会并发写（每个下载完成都记一次）：先写 .tmp 再原子替换，
+            # 否则读到半截 JSON，UI 的"还差几个文件"会瞬间归零。
+            path = self._resume_file()
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            text = json.dumps(payload, ensure_ascii=False)
+            with self._resume_lock:
+                tmp.write_text(text, encoding="utf-8")
+                os.replace(tmp, path)
         except Exception as exc:                           # noqa: BLE001
             self.bus.log(f"续传记录写入失败：{exc}", "WARNING")
 
@@ -963,7 +998,7 @@ class Flow:
                           for p in (data.get("given_up") or [])}
         self._resume_pending = True
         self.bus.log("继续上次未完成的更新", "INFO")
-        self.start_scan()
+        self.start_scan(resume=True)
         return {"started": True}
 
     # ------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { useEffect, useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import styles from './Sheet.module.css'
 
@@ -18,6 +18,25 @@ export default function Sheet({ open, title, subtitle, width = 560, motionStyle 
   const reduce = useReducedMotion()
   const titleId = useId()
   const zoom = motionStyle === 'zoom'
+  const sheetRef = useRef<HTMLDivElement | null>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
+
+  // 打开时把焦点送进抽屉、关闭时还回去：键盘用户不能"看不见自己在哪儿"
+  useEffect(() => {
+    if (!open) return
+    returnFocus.current = document.activeElement as HTMLElement | null
+    const id = requestAnimationFrame(() => {
+      const host = sheetRef.current
+      if (!host) return
+      const first = host.querySelector<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')
+      ;(first ?? host).focus()
+    })
+    return () => {
+      cancelAnimationFrame(id)
+      if (returnFocus.current?.isConnected) returnFocus.current.focus()
+    }
+  }, [open])
   // Esc 关闭：抽屉是"可撤销"的操作，键盘用户也得能退出
   useEffect(() => {
     if (!open) return
@@ -40,6 +59,8 @@ export default function Sheet({ open, title, subtitle, width = 560, motionStyle 
           onClick={onClose}
         >
           <motion.div
+            ref={sheetRef}
+            tabIndex={-1}
             className={styles.sheet}
             style={{ width }}
             initial={reduce ? { opacity: 1 } : { opacity: 0, y: zoom ? 0 : 26, scale: zoom ? 0.92 : 0.97 }}

@@ -754,6 +754,9 @@ class _AttemptOutcome:
     error: str = ""
     aborted: bool = False
     fast_stalled: bool = False
+    # 网络类失败留下的 .part/.meta 要留给下一个源或下次续传，
+    # 不能在 finally 里清掉（以前清掉 → 每次都从 0 重下）。
+    keep_parts: bool = False
 
 
 @dataclass
@@ -2089,12 +2092,15 @@ def _attempt_file(task: DownloadTask, target_dir: Path,
     target = target_dir / task.rel_path
     part = target.with_suffix(target.suffix + ".part")
 
+    outcome: _AttemptOutcome | None = None
     try:
-        return _attempt_file_inner(
+        outcome = _attempt_file_inner(
             task, target_dir, byte_cb, should_abort, opts,
             single_mode, target, part, log)
+        return outcome
     finally:
-        _cleanup_parts(part)
+        if outcome is None or not outcome.keep_parts:
+            _cleanup_parts(part)
 
 
 def _attempt_file_inner(task: DownloadTask, target_dir: Path,
@@ -2173,7 +2179,8 @@ def _attempt_file_inner(task: DownloadTask, target_dir: Path,
                     return _AttemptOutcome(False, "用户中止", aborted=True)
                 if res.fast_stalled:
                     return _AttemptOutcome(False, res.error,
-                                           fast_stalled=True)
+                                           fast_stalled=True,
+                                           keep_parts=True)
                 if res.range_unsupported:
                     # G3：这个源不支持分段 → 换下一个源继续试
                     last_err = res.error
@@ -2209,7 +2216,8 @@ def _attempt_file_inner(task: DownloadTask, target_dir: Path,
             if res.fast_stalled:
                 # 快速筛除：直接返回，让上层投入单线程重试队列
                 return _AttemptOutcome(False, res.error,
-                                       fast_stalled=True)
+                                       fast_stalled=True,
+                                       keep_parts=True)
             if res.ok:
                 v_ok, v_err = _verify(target, task)
                 if v_ok:
@@ -2239,7 +2247,8 @@ def _attempt_file_inner(task: DownloadTask, target_dir: Path,
                     return _AttemptOutcome(False, "用户中止", aborted=True)
                 if res.fast_stalled:
                     return _AttemptOutcome(False, res.error,
-                                           fast_stalled=True)
+                                           fast_stalled=True,
+                                           keep_parts=True)
                 if res.range_unsupported:
                     # G3：这个源不支持分段 → 换下一个源继续试（不再写坏文件）
                     last_err = res.error
@@ -2262,7 +2271,8 @@ def _attempt_file_inner(task: DownloadTask, target_dir: Path,
 
     if len(tried) > 1:
         last_err = f"{last_err}（已尝试 {len(tried)} 个源）"
-    return _AttemptOutcome(False, last_err)
+    # 所有源都失败：把已经下到的 .part 留给"重试/补入/下次启动"续传
+    return _AttemptOutcome(False, last_err, keep_parts=True)
 
 
 def _cleanup_parts(part: Path):

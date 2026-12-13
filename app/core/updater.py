@@ -537,6 +537,11 @@ def _replace_dir(rel: Path, strat: Strategy, old_root: Path,
     full = strat == Strategy.FULL_MATCH
     skip = skip_files or set()
     skipped = 0
+    if full and not files and not dirs and dst_root.exists():
+        # 来源目录"存在但空"时不能把本地目录清空——那不是"新版删空了"，
+        # 更常见的是来源已被消费/还没解压完。宁可不动，也不静默销毁玩家内容。
+        log("warn", f"{rel.as_posix()} 的来源目录是空的，跳过整目录替换（本地内容保留）")
+        return True, TransferResult(False, "来源目录为空")
     if skip:
         keep: list[Path] = []
         for f in files:

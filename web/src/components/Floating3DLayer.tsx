@@ -9,7 +9,7 @@
  * 5. 只用 transform / opacity / left-top 做动画，Esc 收起，滚动时重新贴回。
  */
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RectLike } from '@/lib/safeTriangle'
 import styles from './Floating3DLayer.module.css'
@@ -89,6 +89,7 @@ export default function Floating3DLayer({
 
   const [pos, setPos] = useState<Pos | null>(null)
   const [height, setHeight] = useState(0)
+  const measuredHeightRef = useRef(0)
   const [moved, setMoved] = useState(false)
   const movedRef = useRef(false)
 
@@ -106,19 +107,32 @@ export default function Floating3DLayer({
   const lastTRef = useRef(0)
   const draggingRef = useRef(false)
   const settleRef = useRef(false)
+  // 锚点矩形缓存：拖动/指针移动时不能再读布局（否则每帧强制同步布局）
+  const anchorRectRef = useRef<{ left: number; top: number; right: number; bottom: number; width: number; height: number } | null>(null)
+  const onGeometryRef = useRef<Props['onGeometry']>(undefined)
+  onGeometryRef.current = onGeometry
 
-  // 连线：主条目的策略区左端 → 浮层左边缘
-  const updateConnector = useCallback((left?: number, top?: number) => {
-    const host = hostRef.current
-    const anchorEl = anchor
+  const measureAnchor = useCallback(() => {
+    if (anchor && anchor.isConnected) {
+      anchorRectRef.current = anchor.getBoundingClientRect()
+    }
+  }, [anchor])
+
+  // 连线：主条目的策略区左端 → 浮层左边缘。
+  // 位置全部由缓存矩形 + 拖动偏移算出，不在每帧读 DOM 布局。
+  const updateConnector = useCallback(() => {
     const path = pathRef.current
-    if (!host || !anchorEl || !path) return
-    const a = anchorEl.getBoundingClientRect()
-    const h = host.getBoundingClientRect()
+    const a = anchorRectRef.current
+    const base = posRef.current
+    if (!path || !a || !base) return
+    const h = measuredHeightRef.current || height
+    const off = offRef.current
+    const left = base.left + off.x
+    const top = base.top + off.y
     const sx = a.left + Math.min(Math.max(a.width * 0.5, 220), 460)
     const sy = a.top + a.height / 2
-    const ex = (left ?? h.left) + 2
-    const ey = (top ?? h.top) + Math.min(34, h.height / 2)
+    const ex = left + 2
+    const ey = top + Math.min(34, h / 2)
     const bend = Math.max(36, Math.abs(ex - sx) * 0.45)
     const d = `M ${sx} ${sy} C ${sx + bend} ${sy}, ${ex - bend} ${ey}, ${ex} ${ey}`
     path.setAttribute('d', d)
@@ -126,26 +140,26 @@ export default function Floating3DLayer({
     startDotRef.current?.setAttribute('cy', String(sy))
     endDotRef.current?.setAttribute('cx', String(ex))
     endDotRef.current?.setAttribute('cy', String(ey))
-  }, [anchor])
+  }, [height])
 
   const sync = useCallback(() => {
     if (!anchor || movedRef.current) return
     setPos(computePos(anchor, width, height, overlap))
   }, [anchor, width, height, overlap])
 
+  // 不用 offsetWidth/offsetHeight：那会强制同步布局，拖动时每帧两次。
   const bounds = useCallback(() => {
-    const host = hostRef.current
     const base = posRef.current
-    if (!host || !base) return { minX: 0, maxX: 0, minY: 0, maxY: 0 }
-    const w = host.offsetWidth
-    const h = host.offsetHeight
+    if (!base) return { minX: 0, maxX: 0, minY: 0, maxY: 0 }
+    const w = base.width
+    const h = measuredHeightRef.current || height
     return {
       minX: EDGE - base.left,
       maxX: window.innerWidth - w - EDGE - base.left,
       minY: EDGE - base.top,
       maxY: window.innerHeight - h - EDGE - base.top,
     }
-  }, [])
+  }, [height])
 
   const applyOffset = useCallback(() => {
     const host = hostRef.current
@@ -210,13 +224,41 @@ export default function Floating3DLayer({
     }
   }, [open])
 
-  useEffect(() => {
+  // 换锚点（悬停到另一行）时，上一行拖动过的位移/位置不能带过来：
+  // 否则会先按旧坐标画一帧、看起来像浮层闪没了。
+  useLayoutEffect(() => {
+    measureAnchor()
+    movedRef.current = false
+    setMoved(false)
+    offRef.current = { x: 0, y: 0 }
+    targetRef.current = { x: 0, y: 0 }
+    velRef.current = { x: 0, y: 0 }
+    settleRef.current = false
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
+    }
+    if (open) {
+      setPos(computePos(anchor!, width, height, overlap))
+      updateConnector()
+    }
+    // anchor 换人时才重置；width/height 变化走下面的常规同步
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchor])
+
+  // 布局阶段就定位：useEffect 会先按旧坐标画一帧（换行时肉眼可见跳动）
+  useLayoutEffect(() => {
     if (!open) return
+    measureAnchor()
     sync()
+    updateConnector()
     let raf = 0
     const onMove = () => {
       cancelAnimationFrame(raf)
-      raf = requestAnimationFrame(() => updateConnector())
+      raf = requestAnimationFrame(() => {
+        measureAnchor()
+        updateConnector()
+      })
     }
     window.addEventListener('resize', onMove)
     window.addEventListener('scroll', onMove, true)
@@ -225,14 +267,18 @@ export default function Floating3DLayer({
       window.removeEventListener('resize', onMove)
       window.removeEventListener('scroll', onMove, true)
     }
-  }, [open, sync, updateConnector])
+  }, [open, sync, updateConnector, measureAnchor])
 
   // 真实高度：内容渲染完再定位，避免"估高"把浮层顶到屏幕上方
   useEffect(() => {
     if (!open) return
     const el = bodyRef.current
     if (!el) return
-    const measure = () => setHeight(el.offsetHeight)
+    const measure = () => {
+      const next = el.offsetHeight
+      measuredHeightRef.current = next
+      setHeight(next)
+    }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
@@ -241,13 +287,15 @@ export default function Floating3DLayer({
 
   // 安全三角需要的是“屏幕上实际可见”的浮层矩形，包含拖动后的位移。
   useEffect(() => {
-    if (!open || !onGeometry) return
+    if (!open) return
     const host = hostRef.current
     if (!host) return
     let raf = 0
     const report = () => {
+      const cb = onGeometryRef.current
+      if (!cb) return
       const r = host.getBoundingClientRect()
-      onGeometry({
+      cb({
         left: r.left, top: r.top, right: r.right, bottom: r.bottom,
         width: r.width, height: r.height,
       })
@@ -267,7 +315,7 @@ export default function Floating3DLayer({
       window.removeEventListener('resize', schedule)
       window.removeEventListener('scroll', schedule, true)
     }
-  }, [open, pos, height, onGeometry])
+  }, [open, pos, height])
 
   useEffect(() => {
     if (!open) return
