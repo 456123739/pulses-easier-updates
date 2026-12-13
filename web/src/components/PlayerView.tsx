@@ -95,6 +95,11 @@ export default function PlayerView() {
     })
   }
 
+  /** 只有状态行还停在我们写的那句时才替换，避免覆盖更新的流程提示。 */
+  const restoreHintIf = (expect: string, text: string) => {
+    if (usePlayer.getState().hint === expect) setHint(text, 'info')
+  }
+
   const onLocatePack = async () => {
     if (!connected || locateBusy) return
     setLocateBusy(true)
@@ -102,8 +107,10 @@ export default function PlayerView() {
     try {
       const path = await pickPath('file', '')
       if (!path) {
-        // 取消选择：状态行不能永远停在"正在定位…"（后端不会为此发任何事件）
-        setHint(pack ? '已取消选择，仍在使用当前整合包' : '先定位整合包，再拖入更新包', 'info')
+        // 取消：只在状态行仍是本次操作写的那句时回填。等待期间可能有新的
+        // flow 事件写好"比对完成…"，用旧闭包无条件覆盖会把真状态盖掉。
+        restoreHintIf('正在定位整合包…',
+          pack ? '已取消选择，仍在使用当前整合包' : '先定位整合包，再拖入更新包')
         return
       }
       const res = await invoke<{ state: AppState }>('app.pick_pack', { path })
@@ -126,9 +133,9 @@ export default function PlayerView() {
     try {
       const path = await pickPath('file', '')
       if (!path) {
-        setHint(updatePack
-          ? '已取消选择，仍在用当前的更新包'
-          : '拖入或选择 .eapack / .mrpack 更新包', 'info')
+        restoreHintIf('正在读取更新包…',
+          updatePack ? '已取消选择，仍在用当前的更新包'
+            : '拖入或选择 .eapack / .mrpack 更新包')
         return
       }
       await invoke('update.pick', { path })

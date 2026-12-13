@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@/bridge'
 import { useApp } from '@/store/app'
 import { useUi } from '@/store/ui'
@@ -15,28 +15,45 @@ export default function WhitelistSheet() {
   const [busy, setBusy] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  // 会话代际：关掉再打开 / 重试会产生新的一代，旧一代的 then/catch 一律丢弃。
+  // 否则先发的慢请求回来会把新读到的内容覆盖成旧值。
+  const session = useRef(0)
 
   useEffect(() => {
     if (!open || !connected) return
+    const mine = ++session.current
     setLoadError('')
     invoke<{ whitelist: string[] }>('app.whitelist.get')
-      .then((r) => setItems(r?.whitelist ?? []))
+      .then((r) => {
+        if (mine !== session.current) return     // 过期响应
+        setItems(r?.whitelist ?? [])
+      })
       .catch((err: unknown) => {
+        if (mine !== session.current) return
         // 读失败曾经被当成"白名单是空的"，用户再点一次保存就把旧条目
         // 从库里抹掉了。这里明确报错，不许它伪装成空态。
         setLoadError(err instanceof Error ? err.message : '读取白名单失败')
       })
+    return () => { session.current += 1 }
   }, [open, connected, reloadKey])
 
+  const ready = !loadError && !busy
+
   const save = async (next: string[]) => {
-    if (!connected || busy) return
+    if (!connected || busy || loadError) return
+    const mine = session.current
     const prev = items
     setItems(next)          // 乐观更新，失败必须回滚
     setBusy(true)
     try {
       await invoke('app.whitelist.set', { items: next })
     } catch (err) {
-      setItems(prev)        // 不回落的话，下一次保存会把这次失败的删除一起提交
+      // 只回滚"还是同一次操作、且界面仍是我们乐观写入的值"的失败。
+      // 否则会把之后成功读到/写入的新状态盖回旧值。
+      if (mine === session.current && items.length === next.length
+          && items.every((v, i) => v === next[i])) {
+        setItems(prev)
+      }
       pushToast(err instanceof Error ? err.message : '保存失败，已还原', 'error')
     } finally {
       setBusy(false)
@@ -72,9 +89,9 @@ export default function WhitelistSheet() {
             onKeyDown={(e) => e.key === 'Enter' && add()}
             placeholder="目录名，例如 mods"
             style={{ flex: 1 }}
-            disabled={busy}
+            disabled={!ready}
           />
-          <button className="btn" disabled={busy} onClick={add}>
+          <button className="btn" disabled={!ready} onClick={add}>
             添加
           </button>
         </div>
@@ -111,7 +128,7 @@ export default function WhitelistSheet() {
               <button
                 className="btn btn-ghost"
                 style={{ height: 26 }}
-                disabled={busy}
+                disabled={!ready}
                 onClick={() => void save(items.filter((i) => i !== name))}
               >
                 移除

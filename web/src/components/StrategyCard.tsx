@@ -59,8 +59,15 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, busy
     }
   }
 
-  const unify = (value: string) => {
+  // 关闭浮层：菜单项/外部点击/Esc/Tab 离开都要走这里，保证焦点不会落在
+  // 被卸载的节点上（以前选完一项焦点直接掉到 BODY）。
+  const closeUnify = (restoreFocus = true) => {
     setUnifyOpen(false)
+    if (restoreFocus) unifyBtnRef.current?.focus()
+  }
+
+  const unify = (value: string) => {
+    closeUnify()
     setDraft((prev) => {
       const next = { ...prev }
       for (const r of enabled) next[r.name] = value
@@ -77,12 +84,12 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, busy
       Boolean(node instanceof Node
         && (unifyMenuRef.current?.contains(node) || unifyBtnRef.current?.contains(node)))
     const onPointerDown = (e: PointerEvent) => {
-      if (!inside(e.target)) setUnifyOpen(false)
+      if (!inside(e.target)) closeUnify(false)
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setUnifyOpen(false)
-        unifyBtnRef.current?.focus()
+        e.stopPropagation()
+        closeUnify()
       }
     }
     window.addEventListener('pointerdown', onPointerDown, true)
@@ -110,6 +117,13 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, busy
   }, [enabled])
   const unchanged = useMemo(() => data.filter((r) => r.checked && (r.changed ?? 0) === 0), [data])
   const disabled = useMemo(() => data.filter((r) => !r.checked), [data])
+
+  // 没有可统一的行（全被取消勾选/重扫后为空）时浮层必须收起，
+  // 否则按钮已 disabled，浮层却还挂着几个可点的菜单项。
+  useEffect(() => {
+    if (unifyOpen && enabled.length === 0) closeUnify(false)
+  }, [unifyOpen, enabled.length])
+
 
   const toggle = (name: string) => (onToggle ? onToggle(name) : toggleRow(name))
   const pick = (name: string, v: string) => {
@@ -216,8 +230,10 @@ export default function StrategyCard({ rows, onToggle, onStrategy, compact, busy
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
                       e.stopPropagation()
-                      setUnifyOpen(false)
-                      unifyBtnRef.current?.focus()
+                      closeUnify()
+                    } else if (e.key === 'Tab') {
+                      // Tab 表示离开这个菜单：先关，再让浏览器继续移动焦点
+                      closeUnify(false)
                     }
                   }}
                 >

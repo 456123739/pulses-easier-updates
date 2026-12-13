@@ -803,6 +803,10 @@ def execute_plan(
         else:
             report["failed"].append(
                 {"rel": rel.as_posix(), "error": "目录操作失败"})
+            if _cancelled():
+                # 唯一/最后一个目录可能在搬运内部被取消；没有下一次循环
+                # 开头再标 aborted，必须在这里记录，否则 checkpoint 错写 verify。
+                report["aborted"] = True
         _step(_done_dir)
         step += weights.get(rel.as_posix(), 1)
         _prog(step, total_steps)
@@ -871,6 +875,8 @@ def execute_plan(
         else:
             report["failed"].append(
                 {"rel": key, "error": "写入失败（已重试 1 次）"})
+            if _cancelled():
+                report["aborted"] = True
         _step(key)
         copied = report["bytes"] - before_bytes
         step += 1
@@ -912,6 +918,8 @@ def execute_plan(
         else:
             report["failed"].append(
                 {"rel": rel.as_posix(), "error": "删除失败（已重试 1 次）"})
+            if _cancelled():
+                report["aborted"] = True
         _step(rel.as_posix())
         step += 1
         _prog(step, total_steps)

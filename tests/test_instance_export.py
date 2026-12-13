@@ -229,5 +229,40 @@ class ExportCase(unittest.TestCase):
         self.assertTrue(path.is_file())
 
 
+class FingerprintProgressCase(unittest.TestCase):
+    def test_parallel_progress_never_exceeds_total(self):
+        """进程池真正启用后，并行回调不能把 done 写成 items+i。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pe-fp-progress-"))
+        for i in range(8):
+            (tmp / f"m{i}.jar").write_bytes(bytes([i]) * 4096)
+        items = [{"path": f"m{i}.jar", "candidate": True} for i in range(8)]
+        events = []
+
+        class Cache:
+            def get(self, path):
+                return None
+
+            def put(self, path, fp):
+                pass
+
+            def compute(self, path, curseforge=True):
+                from app.core.fingerprint import compute
+                return compute(path, curseforge=curseforge, sha512=curseforge)
+
+        total = len(items) + 6
+        hashes, failed = EX._fingerprints_for(
+            items, tmp, Cache(), lambda: False,
+            lambda done, whole, message: events.append((done, whole, message)),
+            total)
+        self.assertFalse(failed)
+        self.assertEqual(len(hashes), len(items))
+        self.assertTrue(events)
+        self.assertLessEqual(max(done for done, _whole, _msg in events), total,
+                             f"进度超过 100%：{events[-4:]}")
+        parallel = [done for done, _whole, msg in events if "并行" in msg]
+        self.assertTrue(parallel, "8 个小候选文件应真的走进程池")
+        self.assertEqual(parallel, sorted(parallel), "并行回调不能让进度倒退")
+
+
 if __name__ == "__main__":
     unittest.main()

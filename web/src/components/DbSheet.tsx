@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke, pickPath } from '@/bridge'
 import { useApp } from '@/store/app'
 import { useUi } from '@/store/ui'
@@ -14,18 +14,24 @@ export default function DbSheet() {
   const [choosing, setChoosing] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  const session = useRef(0)
 
   // 读失败不能落成空态：这里显示的是"数据库在哪"，一旦显示成
   // "尚未设置（将使用默认位置）"，用户会照着去选新目录，后端就会
   // 新建一个空库，历史和下载设置全部与旧库脱钩。
   useEffect(() => {
     if (!open || !connected) return
+    const mine = ++session.current
     setLoadError('')
     invoke<{ path: string }>('app.db.get')
-      .then((r) => setPath(r?.path ?? ''))
+      .then((r) => {
+        if (mine === session.current) setPath(r?.path ?? '')
+      })
       .catch((err: unknown) => {
+        if (mine !== session.current) return
         setLoadError(err instanceof Error ? err.message : '读取数据库位置失败')
       })
+    return () => { session.current += 1 }
   }, [open, connected, reloadKey])
 
   const choose = async () => {

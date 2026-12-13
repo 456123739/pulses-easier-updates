@@ -226,8 +226,9 @@ class AppController:
     def whitelist(self) -> dict:
         try:
             items = database.get_whitelist()
-        except Exception:                              # noqa: BLE001
-            items = []
+        except Exception as exc:                       # noqa: BLE001
+            # 读失败不是空白名单：吞成 [] 会让前端拿它覆盖真正的配置。
+            raise ApiError("DB_READ", f"读取白名单失败：{exc}") from exc
         return {"whitelist": list(items)}
 
     def set_whitelist(self, items) -> dict:
@@ -253,8 +254,8 @@ class AppController:
     def db_path(self) -> dict:
         try:
             raw = database.get_db_path()
-        except Exception:                              # noqa: BLE001
-            raw = None
+        except Exception as exc:                       # noqa: BLE001
+            raise ApiError("DB_READ", f"读取数据库位置失败：{exc}") from exc
         return {"path": str(raw) if raw else ""}
 
     def set_db_path(self, raw: str) -> dict:

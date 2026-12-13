@@ -4,6 +4,10 @@ import { invoke } from '@/bridge'
 import { useApp } from '@/store/app'
 import styles from './DialogHost.module.css'
 
+/** 已作答过的「弹窗 id + 按钮」：组件重挂/退出动画期间也只允许发一次。
+ *  放在模块级而不是 useRef —— 弹窗关闭会触发重渲染，ref 不保证活到那时。 */
+const answered = new Set<string>()
+
 /** 弹窗宿主：alert/confirm/locate/choice 用同一个壳。 */
 export default function DialogHost() {
   const dialog = useApp((s) => s.dialog)
@@ -25,11 +29,23 @@ export default function DialogHost() {
   }
 
   const buttons = dialog?.buttons ?? [{ id: 'ok', label: '好', primary: true }]
+
+  /** Esc/点击只能答一次：退出动画期间按键、重渲染都不能再发一遍 respond。 */
+  const reply = (buttonId: string) => {
+    const key = `${dialog?.id ?? ''}:${buttonId}`
+    if (answered.has(key)) return
+    answered.add(key)
+    respond(buttonId)
+  }
+
   const dismiss = () => {
-    // Esc / 唯一按钮：按"最不意外"的那个作答。弹窗都是提示类，没有
-    // 需要用户拒绝才会继续的后端等待，所以直接照主按钮作答。
-    const pick = buttons.find((b) => b.primary) ?? buttons[0]
-    if (pick) respond(pick.id)
+    // Esc 的语义是"退出"，不是"确认"：有取消类按钮就答取消，
+    // 只有提示类（单按钮/无取消）才当作"知道了"。以前一律取 primary，
+    // 于是 Esc 会替用户点了「删除」。
+    const cancel = buttons.find((b) => /cancel|no|later/i.test(b.id))
+      ?? buttons.find((b) => !b.primary)
+    const pick = cancel ?? buttons.find((b) => b.primary) ?? buttons[0]
+    if (pick) reply(pick.id)
     else close()
   }
 
@@ -46,20 +62,27 @@ export default function DialogHost() {
     })
     return () => {
       cancelAnimationFrame(id)
-      if (returnFocus.current?.isConnected) returnFocus.current.focus()
+      const active = document.activeElement
+      const ours = !active || active === document.body
+        || Boolean(cardRef.current?.contains(active))
+      // 叠层关闭时如果焦点已经被别的层拿走，不要抢回来
+      if (ours && returnFocus.current?.isConnected) returnFocus.current.focus()
     }
   }, [dialog])
 
   useEffect(() => {
     if (!dialog) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        dismiss()
-      }
+      if (e.key !== 'Escape') return
+      // 捕获阶段处理并阻断：底层 Sheet 的监听器注册在冒泡阶段，
+      // 否则同一次 Esc 会把弹窗和抽屉一起关掉。
+      e.preventDefault()
+      e.stopPropagation()
+      dismiss()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog, connected])
 
   return (
@@ -95,7 +118,7 @@ export default function DialogHost() {
                 <button
                   key={b.id}
                   className={`${styles.btn}${b.primary ? ' ' + styles.primary : ''}`}
-                  onClick={() => respond(b.id)}
+                  onClick={() => reply(b.id)}
                 >
                   {b.label}
                 </button>
