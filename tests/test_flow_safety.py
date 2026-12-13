@@ -346,6 +346,10 @@ class ResumeRecordCase(ResumePendingCase):
         self.assertIsNotNone(data, "记录必须是可读的完整 JSON")
         self.assertGreater(len(data["completed"]), 400,
                            "并发写入不能把已完成清单截断")
+        flow._write_resume()          # 全部 add 完之后再写一次：必须一条不少
+        data = flow._read_resume()
+        self.assertEqual(len(data["completed"]), 500,
+                         "最终记录应包含全部 500 条")
 
 
 class ApplyCancelCase(ResumePendingCase):

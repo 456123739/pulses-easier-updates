@@ -159,6 +159,9 @@ class Flow:
         self._abort_seq = 0
         self._run_abort_seq = 0
         self._done_paths: set[str] = set()
+        # `_done_paths` 由多个下载线程 add()，同时又有线程在写续传记录：
+        # 必须用一把自己的锁（写记录时的 _resume_lock 管不到 add 那一侧）。
+        self._done_lock = threading.RLock()
         # 用户在失败提示中选择「放弃」的路径：本次应用跳过，不能再次自动下载。
         self._given_up: set[str] = set()
         self._expected_hashes: dict[str, str] = {}
@@ -196,7 +199,8 @@ class Flow:
         self.report = {}
         self.error = None
         self.paused = None
-        self._done_paths.clear()
+        with self._done_lock:
+            self._done_paths.clear()
         self._given_up.clear()
         self._resume_pending = False
         self._rescan_pending = False
@@ -789,7 +793,8 @@ class Flow:
                 ok, _reason = downloader_mod._verify(cache / rel, task)
                 if ok:
                     continue                                # 缓存内容复核通过
-                self._done_paths.discard(rel_key)
+                with self._done_lock:
+                    self._done_paths.discard(rel_key)
                 self.bus.log(f"续传缓存校验失败，将重新下载：{rel_key}", "WARNING")
             tasks.append(task)
         self.tasks = tasks
@@ -810,7 +815,8 @@ class Flow:
         # 那道判断在 _run_flow_worker 里（它有上下文，知道这次是不是续传）。
         self._abort.clear()
         if not self._done_paths:
-            self._done_paths = set()
+            with self._done_lock:
+                self._done_paths = set()
         self.phase = PHASE_DOWNLOAD if self.collect_tasks() else PHASE_APPLY
         self._write_resume()
         # 先把"进入下载/应用"推给界面：主按钮靠这个变成「取消下载」。
@@ -1095,7 +1101,7 @@ class Flow:
             # 否则 `sorted()` 撞上并发的 set 改动会抛 "Set changed size
             # during iteration"，整次记录写失败（异常被吞，只剩一条 WARNING），
             # 盘上的"已完成"清单就永远停在旧值上。
-            with self._resume_lock:
+            with self._done_lock:
                 completed = sorted(self._done_paths)
             payload = {
                 "update": str(self.update_zip or ""),
@@ -1153,7 +1159,8 @@ class Flow:
         self.import_update(data.get("update") or "")
         self.strategies.update(data.get("strategies") or {})
         self.checked.update(data.get("checked") or {})
-        self._done_paths = set(data.get("completed") or [])
+        with self._done_lock:
+            self._done_paths = set(data.get("completed") or [])
         self._given_up = {str(p).replace("\\", "/")
                           for p in (data.get("given_up") or [])}
         self._resume_pending = True
@@ -1246,7 +1253,8 @@ class Flow:
     def _note_done(self, task) -> None:
         rel = getattr(task, "rel_path", "")
         if rel:
-            self._done_paths.add(rel)
+            with self._done_lock:
+                self._done_paths.add(rel)
             self._write_resume()
 
     def give_up(self) -> dict:
