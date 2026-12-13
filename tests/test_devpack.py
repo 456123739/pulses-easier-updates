@@ -546,17 +546,37 @@ class TestRecordedHashes(_Base):
         self.assertEqual(len(slow.modified), 1)
 
     def test_large_unrecorded_directory_still_compares_content(self):
-        """没有可信摘要时，大目录也不能把同大小不同内容漏成一致。"""
+        """没有可信摘要时，大文件同大小不同内容也不能漏成一致。"""
         from app.core import differ
         old = self.tmp / "old-large"
         new = self.tmp / "new-large"
-        _write(old / "kubejs" / "a.js", "OLD")
-        _write(new / "kubejs" / "a.js", "NEW")
-        with mock.patch.object(differ, "_FOLDER_DEEP_MAX_BYTES", 0):
-            diff = differ.diff_packs_parallel(
-                old, new, whitelist=["mods"], folder_full_tops=set())
+        # 2 MiB 走的是分块读取路径，和"大目录"里同大小改动的判定一致
+        payload_old = b"O" * (2 << 20)
+        payload_new = b"N" * (2 << 20)
+        (old / "kubejs").mkdir(parents=True)
+        (new / "kubejs").mkdir(parents=True)
+        (old / "kubejs" / "a.js").write_bytes(payload_old)
+        (new / "kubejs" / "a.js").write_bytes(payload_new)
+        diff = differ.diff_packs_parallel(
+            old, new, whitelist=["mods"], folder_full_tops=set())
         self.assertEqual([c.rel_path.as_posix() for c in diff.modified],
                          ["kubejs"])
+
+    def test_folder_compare_walks_each_side_once(self):
+        """folders_differ 复用已枚举清单：每个目录只 walk 一次（曾 2 次）。"""
+        from app.core import differ
+        a = self.tmp / "walk-a"
+        b = self.tmp / "walk-b"
+        for i in range(50):
+            _write(a / "kubejs" / f"f{i}.js", f"x{i}")
+            _write(b / "kubejs" / f"f{i}.js", f"x{i}")
+        calls = {"n": 0}
+        real = differ._folder_manifest
+        with mock.patch.object(differ, "_folder_manifest",
+                               side_effect=lambda f: (calls.update(
+                                   n=calls["n"] + 1), real(f))[1]):
+            self.assertFalse(differ.folders_differ(a, b))
+        self.assertEqual(calls["n"], 2)
 
     def test_subset_hash_detects_changed_and_missing_package_files(self):
         from app.core import differ

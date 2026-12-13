@@ -454,6 +454,20 @@ export default function DeveloperView() {
     ? (stage === 'scope' ? scope.has(activeSubRow.name) : !activeSubRow.excluded)
     : false
 
+  // 锚点行被移出列表（切步骤后排除、来源切换）或 DOM 已被替换时，
+  // 浮层不能再留在屏幕上指着一个不存在的父项。
+  useEffect(() => {
+    if (!subMenu) return
+    const gone = !subMenu.anchor.isConnected
+      || !activeSubRow
+      || (stage === 'strategy' && activeSubRow.excluded)
+    if (!gone) return
+    clearSubTimers()
+    subLayer.current = null
+    subDragging.current = false
+    setSubMenu(null)
+  }, [subMenu, activeSubRow, stage])
+
   return (
     <div className={styles.page} data-mode={mode}>
       <section className={styles.left}>

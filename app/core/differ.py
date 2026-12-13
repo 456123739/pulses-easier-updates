@@ -119,8 +119,20 @@ def _folder_manifest(folder: Path | None) -> tuple[list[tuple[str, int]], int]:
     return entries, total
 
 
-# 超过这个体积就只做"路径+大小"比较（避免为了确认一致性读入 GB 级内容）
-_FOLDER_DEEP_MAX_BYTES = 256 * 1024 * 1024
+def _digest_entries(entries: list[tuple[str, int]], folder: Path | None,
+                    content: bool = True) -> str:
+    """由已枚举的 (相对路径, 大小) 算目录摘要，不重复遍历目录。"""
+    h = hashlib.sha256()
+    base = Path(folder) if folder is not None else None
+    for rel, size in entries:
+        h.update(rel.encode("utf-8"))
+        h.update(b"\x00")
+        h.update(str(size).encode("ascii"))
+        if content and base is not None:
+            h.update(b"\x00")
+            h.update(_hash_file(base / rel, "sha1").encode("ascii"))
+        h.update(b"\n")
+    return h.hexdigest()
 
 
 def folder_hash(folder: Path | None, content: bool = True) -> str:
@@ -133,16 +145,7 @@ def folder_hash(folder: Path | None, content: bool = True) -> str:
     「已修改」，进而触发整目录替换（历史上导致过玩家本地文件被清空）。
     """
     entries, _total = _folder_manifest(folder)
-    h = hashlib.sha256()
-    for rel, size in entries:
-        h.update(rel.encode("utf-8"))
-        h.update(b"\x00")
-        h.update(str(size).encode("ascii"))
-        if content and folder is not None:
-            h.update(b"\x00")
-            h.update(_hash_file(Path(folder) / rel, "sha1").encode("ascii"))
-        h.update(b"\n")
-    return h.hexdigest()
+    return _digest_entries(entries, folder, content)
 
 
 def folders_differ(a: Path | None, b: Path | None) -> bool:
@@ -157,13 +160,15 @@ def folders_differ(a: Path | None, b: Path | None) -> bool:
     不能用目录体积作为跳过内容比较的条件：大目录里同名同大小的
     改动会因此被永久漏掉。这里宁可慢，也不把"无法确认"当成"相同"。
     """
-    ea, ta = _folder_manifest(a)
-    eb, tb = _folder_manifest(b)
+    ea, _ta = _folder_manifest(a)
+    eb, _tb = _folder_manifest(b)
     if not ea and not eb:
         return False
     if ea != eb:
         return True
-    return folder_hash(a, content=True) != folder_hash(b, content=True)
+    # 复用已枚举的清单：以前这里再调两次 folder_hash，等于每个目录
+    # 走两遍 os.walk + 两遍 stat，纯重复 IO。
+    return _digest_entries(ea, a, True) != _digest_entries(eb, b, True)
 
 
 def _pick_hash(hashes: dict | None) -> tuple[str | None, str | None]:
