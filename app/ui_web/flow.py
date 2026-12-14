@@ -1371,11 +1371,18 @@ class Flow:
         self.bus.log("检测到整合包被外部修改（" +
                      pack_watch.describe(changed) + "），更新已暂停", "WARNING")
         self.controller.push_state()
+        # 暂停期间定期重发：CI 上见过"后端已暂停、页面没收到这一条推送"，
+        # 玩家看到的就是一直卡在更新中（谁都点不了）。每 2 s 补发一次，
+        # 代价是暂停时每 2 s 一次快照，可以忽略。
+        _last_push = time.monotonic()
         while not self._pause_done.wait(0.2):
             if self._abort.is_set():
                 self.paused = None
                 self.controller.push_state()
                 return "abort"
+            if time.monotonic() - _last_push >= 2.0:
+                _last_push = time.monotonic()
+                self.controller.push_state()
         choice = self._pause_choice or "continue"
         self.paused = None
         self.controller.push_state()

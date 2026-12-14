@@ -38,6 +38,27 @@ export default function App() {
     if (sheet === 'changelog-editor') setEditorReady(true)
   }, [sheet])
 
+  // 状态推送偶尔会丢：CI 上出现过"后端已经暂停、页面还停在更新中"，
+  // 玩家那会儿既看不到原因也点不了继续。忙的时候超过 4 s 没任何事件就主动
+  // 拉一次 app.state 对账；空闲不轮询（桌面端也不该一直发请求）。
+  useEffect(() => {
+    let lastAt = Date.now()
+    const off = subscribe(() => { lastAt = Date.now() })
+    const timer = window.setInterval(async () => {
+      const st = useApp.getState()
+      if (!st.connected || !st.state?.busy) return
+      if (Date.now() - lastAt < 4000) return
+      lastAt = Date.now()
+      try {
+        const fresh = await invoke<AppState>('app.state')
+        if (fresh) useApp.getState().setState(fresh)
+      } catch {
+        // 桥真断了会有连接提示，这里不重复报错
+      }
+    }, 1500)
+    return () => { window.clearInterval(timer); off() }
+  }, [])
+
   useEffect(() => {
     const off = subscribe((events) => applyEvents(events))
     let cancelled = false

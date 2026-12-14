@@ -170,6 +170,39 @@ class WebFlowCase(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"),
                          'tampered = true\n')
 
+    def test_pause_keeps_repushing_state(self):
+        """暂停期间要定期补发状态。
+
+        CI（Windows）上出现过"后端已暂停、页面没收到这一条推送"：玩家看到的是
+        一直卡在更新中，既没有原因也点不了继续。暂停期间每 2 s 补发一次。
+        """
+        self._scan()
+        target = self.inst / "config" / "shipped.toml"
+        target.write_text('tampered = true\n', encoding="utf-8")
+        pushes = []
+        flow = self.ctl.flow
+        real_state = self.bus.state
+
+        def counting(state):
+            pushes.append(state.get("flow", {}).get("paused"))
+            real_state(state)
+
+        self.bus.state = counting
+        try:
+            self.api.invoke("update.apply", {})
+            self._wait_paused()
+            before = len(pushes)
+            import time as _t
+            _t.sleep(2.6)                  # 至少跨过一次 2 s 补发
+            after = len(pushes)
+        finally:
+            self.bus.state = real_state
+            self.api.invoke("update.pause.resume", {})
+            self._wait(lambda: not flow.busy())
+        self.assertGreaterEqual(before, 1, "暂停那一刻要推一次")
+        self.assertGreater(after, before, "暂停期间要定期补发，否则页面永远卡住")
+        self.assertTrue(any(p for p in pushes), "补发的状态里必须仍然带 paused")
+
     def test_pause_then_rescan_rebuilds_plan(self):
         self._scan()
         target = self.inst / "config" / "shipped.toml"

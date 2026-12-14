@@ -674,6 +674,10 @@ async function basicSuite() {
   if (!pausedShown) {
     const snap = await flowState().catch(() => null)
     console.log('  暂停没显示时的后端状态：' + JSON.stringify(snap?.paused ?? null))
+    const text = await bodyText().catch(() => '')
+    console.log('  页面文字尾部：' + text.slice(-900))
+    await page.screenshot({ path: 'e2e-pause-missing.png', fullPage: false })
+        .catch(() => {})
   }
   check(!!pausedShown, '检测到外部改动后暂停并提示')
   const pausedSnap = await flowState()
