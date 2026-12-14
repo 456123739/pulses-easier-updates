@@ -246,16 +246,21 @@ def _run(tmp: Path, real: dict) -> int:
     print("\n── 2) 拖入更新包 ──")
     pv._on_update_pack_dropped([eapack])
     check(pv.update_zip == eapack, "更新包已载入")
-    check(any("完整性校验通过" in m for _l, m in logs),
-          "更新包完整性校验通过（并有日志）")
     check(pv.pack_kind.value == "update", "识别为更新包 (update)")
     check(pv._btn_state == "ready", "按钮进入「开始更新」")
+    # v2 签名改为"解压时顺手验"（同一次读取）：导入时不再读一遍整包内容，
+    # 所以这条日志在比对解压完成后才出现。
+    check(pv._signature_state == "pending", "签名待比对解压时校验")
 
     print("\n── 3) 比对 ──")
     pv._start_scan()
     _wait(lambda: pv.diff is not None, pump, 120, "比对超时")
     pump.drain()
     check(pv.diff is not None, "比对完成")
+    _wait(lambda: pv._extract_done.is_set(), pump, 120, "解压超时")
+    pump.drain()
+    check(any("完整性校验通过" in m for _l, m in logs),
+          "更新包完整性校验通过（并有日志）")
     if pv.diff is not None:
         print(f"    变更：+{len(pv.diff.added)} "
               f"~{len(pv.diff.modified)} -{len(pv.diff.deleted)}")

@@ -94,7 +94,11 @@ export default function DeveloperView() {
   const pendingRef = useRef<string | null>(null)
   // saves / resourcepacks / shaderpacks 的子项：父行悬停后浮出，
   // 而不是把整段列表撑开。安全三角由下面的指针走廊负责。
-  const [subMenu, setSubMenu] = useState<{ name: string; anchor: HTMLElement } | null>(null)
+  // pinned：由点击打开（或点击把悬停打开"钉住"）。悬停打开的浮层被点一下
+  // 时不能关——那会让"鼠标刚停下就点"的用户看到浮层反而消失（CI 真机验收
+  // 偶发踩到过：悬停已把它打开，紧接着的点击又把它收起）。
+  const [subMenu, setSubMenu] = useState<
+    { name: string; anchor: HTMLElement; pinned: boolean } | null>(null)
   const subOpen = useRef<number | null>(null)
   const subClose = useRef<number | null>(null)
   const subLayer = useRef<RectLike | null>(null)
@@ -205,7 +209,7 @@ export default function DeveloperView() {
     subOpen.current = window.setTimeout(() => {
       // 140ms 内可能已经滚走了：别为看不见的行开浮层
       if (anchor.isConnected && isAnchorVisible(anchor)) {
-        setSubMenu({ name, anchor })
+        setSubMenu({ name, anchor, pinned: false })
       }
     }, 140)
   }
@@ -817,14 +821,17 @@ export default function DeveloperView() {
                       aria-controls={hasSubs ? `scope-children-${row.name}` : undefined}
                       onClick={(event) => {
                         if (hasSubs) {
-                          if (isSubOpen) {
+                          if (isSubOpen && subMenu?.pinned) {
                             closeSub()          // 再点一次 = 收起（以前会"关了又开"）
                             return
                           }
+                          // 悬停已打开时点击 = 钉住（保持打开），不是关掉；
+                          // 悬停 140ms 内正好点到行名的用户不会看到浮层闪没。
                           clearSubTimers()
                           subLayer.current = null
                           const anchorEl = event.currentTarget
-                          setSubMenu({ name: row.name, anchor: anchorEl })
+                          setSubMenu({ name: row.name, anchor: anchorEl,
+                                       pinned: true })
                           requestAnimationFrame(() => {
                             document
                               .querySelector<HTMLButtonElement>(

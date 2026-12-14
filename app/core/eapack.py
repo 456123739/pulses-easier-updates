@@ -52,7 +52,11 @@ def append_manifest_with_signature(zip_path: Path, settings: dict,
     """写完内容后追加 ea_manifest.json；开启防篡改时用内容哈希签名（v2）。"""
     if tamper_proof:
         manifest["signature_version"] = 2   # 先定版本，签名载荷里要包含它
-        entries = _content_entries(zip_path)
+        # 口径必须和验签/真导出（PackWriter）一致：zip 的 v2 口径含目录条目，
+        # EAPK2 不含。以前这里一律用 content_entries（不含目录），
+        # 带空目录条目的 zip 会被自己的验签判成"内容与签名不符"。
+        entries = (_content_entries(zip_path) if ct.is_v2(zip_path)
+                   else _zip_content_entries(zip_path))
         manifest["signature"] = compute_signature_v2(settings, manifest, entries)
     with zipfile.ZipFile(zip_path, "a", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(MANIFEST_FILE,
@@ -424,7 +428,56 @@ def read_settings(eapack_path: Path) -> dict | None:
     return _read_json_member(eapack_path, SETTINGS_FILE)
 
 
-def inspect_update(eapack_path: Path) -> dict:
+def verify_entries(ctx: dict, digests: dict) -> tuple[bool, str]:
+    """用"解压时顺手算出的内容摘要"验 v2 签名（与 verify_signature 同口径）。
+
+    `digests` 是 {包内原名: (大小, 内容 sha1)}，插入顺序即包内条目顺序
+    （`packio._extract_all_members(content_digest=...)` 记的）。
+    """
+    fmt = ctx.get("format") or "eapk2"
+    entries = []
+    for name, (size, sha) in digests.items():
+        if name == MANIFEST_FILE:
+            continue
+        if fmt != "zip" and str(name).endswith("/"):
+            continue                  # EAPK2 口径不含目录条目；zip 口径含
+        entries.append((name, int(size), sha))
+    got = compute_signature_v2(ctx.get("settings") or {},
+                               ctx.get("manifest") or {}, entries)
+    if got != ctx.get("expected"):
+        return False, "完整性校验不通过（包内容与签名不符）"
+    return True, ""
+
+
+def _signature_ctx(reader) -> tuple[str, dict | None, str]:
+    """不读内容的签名状态：('unsigned'|'pending'|'legacy'|'error', 上下文, 说明)。
+
+    `pending` 表示包里带 v2 签名，但内容摘要要等解压时一起算（见 verify_entries）；
+    `legacy` = 旧 zip / v1 口径，无法用内容摘要验，照旧当场读一遍。
+    """
+    try:
+        fmt = "zip" if isinstance(reader, ct.ZipReader) else "eapk2"
+        manifest = json.loads(reader.read(MANIFEST_FILE).decode("utf-8"))
+        if not isinstance(manifest, dict):
+            return "error", None, "ea_manifest.json 结构异常"
+        expected = str(manifest.get("signature") or "")
+        if not expected:
+            return "unsigned", None, ""
+        try:
+            settings = json.loads(reader.read(SETTINGS_FILE).decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            settings = {}
+        version = int(manifest.get("signature_version") or 1)
+        if version < 2:
+            return "legacy", None, ""
+        return "pending", {"settings": settings or {}, "manifest": manifest,
+                           "expected": expected, "version": version,
+                           "format": fmt}, ""
+    except Exception as exc:  # noqa: BLE001
+        return "error", None, f"无法读取签名信息：{exc}"
+
+
+def inspect_update(eapack_path: Path, deep: bool = True) -> dict:
     """一次打开更新包，拿回导入需要的全部结论。
 
     以前一次导入会 open 三次：识别类型（`detect_pack_kind`）、校验签名
@@ -432,8 +485,12 @@ def inspect_update(eapack_path: Path) -> dict:
     在文件尾部，每次打开都要解压一遍——包内文件上千时是几十到几百毫秒，
     而且完全白花。这里共用同一个 reader。
 
-    返回：{"kind", "error", "signature", "signature_ok", "changelog"}
-      signature: "unsigned" | "ok" | 失败原因
+    返回：{"kind", "error", "signature", "signature_ok", "changelog"[,"sig_ctx"]}
+      signature: "unsigned" | "ok" | "pending" | 失败原因
+
+    `deep=False` 不读内容验签：v2 签名的包返回 "pending" + `sig_ctx`，调用方在
+    解压时顺手算摘要、用 `verify_entries()` 对一次（同一次读取，省一整遍解压）。
+    旧 zip / v1 / 未签名 / 坏包仍然当场给结论。
     """
     from .pack_detector import PackKind, detect_names
 
@@ -450,10 +507,27 @@ def inspect_update(eapack_path: Path) -> dict:
             if kind is PackKind.UNKNOWN:
                 return info
             if kind is PackKind.UPDATE:
-                ok, reason = verify_signature(path, reader=reader)
-                info["signature_ok"] = ok
-                info["signature"] = "unsigned" if reason == "unsigned" \
-                    else (reason or "ok")
+                if deep:
+                    ok, reason = verify_signature(path, reader=reader)
+                    info["signature_ok"] = ok
+                    info["signature"] = "unsigned" if reason == "unsigned" \
+                        else (reason or "ok")
+                else:
+                    state, ctx, why = _signature_ctx(reader)
+                    if state == "unsigned":
+                        info["signature_ok"] = True
+                    elif state == "pending":
+                        info["signature"] = "pending"
+                        info["signature_ok"] = None
+                        info["sig_ctx"] = ctx
+                    elif state == "legacy":
+                        ok, reason = verify_signature(path, reader=reader)
+                        info["signature_ok"] = ok
+                        info["signature"] = "unsigned" if reason == "unsigned" \
+                            else (reason or "ok")
+                    else:
+                        info["signature"] = why
+                        info["signature_ok"] = False
             info["changelog"] = read_changelog(path, reader=reader) or ""
     except ct.ContainerError as exc:
         info["error"] = f"更新包损坏：{exc}"

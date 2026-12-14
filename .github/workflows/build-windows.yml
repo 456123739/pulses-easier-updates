@@ -114,19 +114,28 @@ jobs:
             throw "WebView2 运行时没装上（两个 Program Files 下都没有 EdgeWebView\Application）"
           }
 
-      # 真机端到端（源码壳）：真 WebView2 + 真前端 + 真磁盘，覆盖全部功能
-      # 真 WebView2 的完整功能套件：本仓库在这台 runner 上约一半概率遇到
-      # "WebView2 不加载页面"（同样的 exe 在打包冒烟里能起来），所以只留证据。
-      # 产品侧的阻断判据是最后那条"打包后起窗冒烟（默认路径）"。
-      - name: 真机端到端（源码，仅供参考）
-        continue-on-error: true
-        timeout-minutes: 25
+      # 真机端到端（源码壳）：真 WebView2 + 真前端 + 真磁盘，覆盖全部功能。
+      # 以前标"仅供参考"（continue-on-error）：当时把它遇到的失败归成
+      # "WebView2 有时不加载页面"，实际抓到的是"悬停刚打开浮层、紧跟着的点击
+      # 又把它收起"——那是产品里的交互竞态，已在 DeveloperView 修掉（点击钉住）。
+      # 现在它是阻断判据；仍给一次重跑，用来区分偶发基础设施抖动与真失败。
+      - name: 真机端到端（源码壳，必须通过）
+        timeout-minutes: 45
         shell: pwsh
         env:
           PULSES_E2E_TIMEOUT: "600"
         run: |
           python tests/web_e2e_windows.py
-          Write-Host "源码壳 e2e 退出码：$LASTEXITCODE"
+          $first = $LASTEXITCODE
+          if ($first -eq 0) { Write-Host "源码壳 e2e 通过"; exit 0 }
+          Write-Host "::warning::第一次真机端到端失败（exit=$first），重跑一次确认是否偶发"
+          python tests/web_e2e_windows.py
+          $second = $LASTEXITCODE
+          if ($second -ne 0) {
+            Write-Host "::error::真机端到端连续两次失败（第二次 exit=$second，第一次 exit=$first）"
+            exit 1
+          }
+          Write-Host "第二次通过（第一次 exit=$first）：按偶发记录"
 
       # 真实 Tk 窗口：动画 / 文字刷新 / 列表增量 / 滚动位置
       # （没有桌面时脚本自己跳过，不会误伤）

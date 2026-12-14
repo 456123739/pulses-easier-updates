@@ -126,6 +126,8 @@ class Flow:
         self.pack_kind: PackKind | None = None
         self.update_info: dict = {}
         self.changelog: str = ""
+        # 待验签上下文（v2 签名延到解压时验，见 import_update / scan）
+        self._sig_ctx: dict | None = None
 
         self.diff: DiffResult | None = None
         self.compare_root: Path | None = None
@@ -190,6 +192,7 @@ class Flow:
         self.pack_kind = None
         self.update_info = {}
         self.changelog = ""
+        self._sig_ctx = None
         self.phase = PHASE_IDLE
         self.diff = None
         self.compare_root = None
@@ -301,13 +304,15 @@ class Flow:
             raise FlowError("请选择 .zip / .mrpack / .eapack 文件")
         # 一次打开拿齐类型 / 签名 / 日志：以前这里会为三件事各开一次容器，
         # EAPK2 的索引块（文件尾部）每次都要重新解压。
-        inspected = eapack_mod.inspect_update(path)
+        # deep=False：v2 签名不在导入时读一遍整包内容，改到"比对解压"那次读取
+        # 里顺手算摘要验签（同一遍解压，不再为验签把内容解两遍）。
+        inspected = eapack_mod.inspect_update(path, deep=False)
         kind, err = inspected["kind"], inspected["error"]
         if kind == PackKind.UNKNOWN:
             raise FlowError(f"无法识别：{err}")
         signature = "unsigned"
         if kind == PackKind.UPDATE:
-            if not inspected["signature_ok"]:
+            if inspected["signature_ok"] is False:
                 raise FlowError(
                     f"更新包完整性校验未通过：{inspected['signature']}")
             signature = inspected["signature"]
@@ -333,10 +338,13 @@ class Flow:
         info["changelog"] = bool(md)
         with self._lock:
             self.update_info = info
+            self._sig_ctx = inspected.get("sig_ctx")
         label = "更新包" if kind == PackKind.UPDATE else "导出包"
         self.bus.log(f"已导入{label}：{path.name}", "INFO")
-        if info["signature"] not in ("ok", "unsigned"):
-            self.bus.log(f"完整性校验未通过：{info['signature']}", "WARNING")
+        if signature == "pending":
+            self.bus.log("更新包带签名：完整性将在比对解压时校验", "INFO")
+        elif signature not in ("ok", "unsigned"):
+            self.bus.log(f"完整性校验未通过：{signature}", "WARNING")
         return self.snapshot()
 
     def set_strategies(self, values: dict[str, str],
@@ -567,7 +575,9 @@ class Flow:
                 self.bus.progress("scan", f"比对 {done}/{total}", done / total)
 
             self.bus.progress("scan", "正在解压更新包…", 0.05)
-            count, bad = _extract_all_members(zpath, self._temp, manifest, prefix)
+            digests: dict = {}
+            count, bad = _extract_all_members(zpath, self._temp, manifest,
+                                              prefix, content_digest=digests)
 
             try:
                 content_root, _fb = locate_content_root(self._temp)
@@ -577,6 +587,16 @@ class Flow:
             if bad:
                 raise FlowError(
                     f"更新包内容校验失败：{len(bad)} 个文件与清单不一致")
+            # 签名（v2）在这同一次解压里验完：摘要就是刚才写文件时顺手算的，
+            # 不再为了验签把整包内容读第二遍。
+            if self.update_info.get("signature") == "pending":
+                ok, why = eapack_mod.verify_entries(self._sig_ctx or {}, digests)
+                with self._lock:
+                    self.update_info["signature"] = "ok" if ok else why
+                if ok:
+                    self.bus.log("更新包完整性校验通过", "SUCCESS")
+                else:
+                    raise FlowError(f"更新包完整性校验未通过：{why}")
 
             whitelist = db.get_whitelist()
             if index_tops:

@@ -1,2 +1,2 @@
 """Pulses Easier"""
-__version__ = "0.13.15"
+__version__ = "0.13.16"

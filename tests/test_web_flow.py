@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from app.core import database as db
 from app.core import eapack as eapack_mod
@@ -19,6 +20,11 @@ from app.core.mrpack import merge_files, parse_mrpack
 from app.ui_web.api import Api
 from app.ui_web.controller import AppController
 from app.ui_web.events import EventBus
+
+
+def container_is_v2(path: Path) -> bool:
+    from app.core.container import is_v2
+    return is_v2(path)
 
 
 def _write(path: Path, text: str) -> None:
@@ -124,6 +130,44 @@ class WebFlowCase(unittest.TestCase):
         self.assertIn("mods", groups)
         self.assertIn("config", groups)
         self.assertTrue(any(i["smartExcluded"] for i in groups["config"]["items"]))
+
+    # ------------------------------------------------------------------
+    # 完整性签名：导入不读整包内容，比对解压时顺手验（同一次读取）
+    # ------------------------------------------------------------------
+    def test_import_defers_signature_to_scan_extraction(self):
+        self.assertEqual(eapack_mod.inspect_update(self.update)["signature"], "ok",
+                         "夹具（真实导出链路）应带可验证的 v2 签名")
+        with mock.patch.object(eapack_mod, "verify_signature",
+                               side_effect=AssertionError(
+                                   "导入不该读一遍整包内容验签")):
+            self.api.invoke("update.pick", {"path": str(self.update)})
+        flow = self.ctl.flow
+        self.assertEqual(flow.update_info["signature"], "pending")
+        self.assertEqual((flow._sig_ctx or {}).get("format"),
+                         "zip" if not container_is_v2(self.update) else "eapk2")
+
+    def test_scan_verifies_signature_during_extraction(self):
+        logs: list[str] = []
+        real_log = self.bus.log
+        self.bus.log = lambda msg, level="INFO", **kw: (
+            logs.append(str(msg)), real_log(msg, level, **kw))[1]
+        try:
+            self._scan()
+        finally:
+            self.bus.log = real_log
+        self.assertIsNone(self.ctl.flow.error)
+        self.assertEqual(self.ctl.flow.update_info["signature"], "ok")
+        self.assertTrue(any("完整性校验通过" in m for m in logs), logs)
+
+    def test_tampered_signature_fails_scan(self):
+        self.api.invoke("update.pick", {"path": str(self.update)})
+        with mock.patch.object(eapack_mod, "verify_entries",
+                               return_value=(False, "完整性校验不通过（包内容与签名不符）")):
+            self.api.invoke("pack.scan", {})
+            thread = self.ctl.flow._thread
+            assert thread is not None
+            thread.join(60)
+        self.assertIn("完整性校验未通过", self.ctl.flow.error or "")
 
     def test_scan_rejected_when_another_window_holds_lock(self):
         from app.core import pack_lock

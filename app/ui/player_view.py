@@ -171,6 +171,11 @@ class PlayerView(ctk.CTkFrame):
         self._ui_timer = None
         self._ui_lock = threading.Lock()
         self._manifest_mismatch: list[str] = []
+        # 待验签上下文（v2 签名延到解压时验）；_content_digest 是解压时顺手
+        # 算出的 {包内名: (大小, sha1)}，reuse 时还能再拿来验
+        self._sig_ctx: dict | None = None
+        self._content_digest: dict = {}
+        self._signature_state: str = "unsigned"
         self._needs_rescan = False
         self._scan_used_fast = False
         self._forced_fs_scan = False
@@ -478,6 +483,19 @@ class PlayerView(ctk.CTkFrame):
         except Exception:  # noqa: BLE001, S110
             pass
 
+    def _check_pending_signature(self, digests: dict) -> None:
+        """v2 签名：用解压时顺手算出的内容摘要验（同一次读取，不再读第二遍）。"""
+        if getattr(self, "_signature_state", "") != "pending":
+            return
+        ok, why = eapack_mod.verify_entries(self._sig_ctx or {}, digests or {})
+        self._signature_state = "ok" if ok else why
+        if ok:
+            self.ui_post(self.log.log, "info", "更新包完整性校验通过")
+        else:
+            msg = f"更新包完整性校验未通过：{why}"
+            self.ui_post(self.log.log, "error", msg)
+            self._extract_error.append(msg)
+
     def _on_manifest_mismatch(self):
         """解压后发现"清单 vs 实际文件"对不上：改用逐文件比对重扫一次。"""
         bad = list(getattr(self, "_manifest_mismatch", []) or [])
@@ -730,7 +748,9 @@ class PlayerView(ctk.CTkFrame):
         zip_path = candidates[0]
         # 一次打开拿齐"类型 / 签名 / 更新日志"：以前这里会为三件事各开一次
         # 容器，EAPK2 的索引块每次都要重新解压（大包几十到几百毫秒）。
-        inspected = eapack_mod.inspect_update(zip_path)
+        # deep=False：v2 签名留到"比对解压"那次读取里顺手验（同一遍解压），
+        # 导入时不再为了验签把整包内容读一遍。
+        inspected = eapack_mod.inspect_update(zip_path, deep=False)
         kind, err = inspected["kind"], inspected["error"]
         if kind == PackKind.UNKNOWN:
             self.log.log("error", f"无法识别：{err}")
@@ -757,15 +777,21 @@ class PlayerView(ctk.CTkFrame):
         self.update_zip = zip_path
         self.pack_kind = kind
         self._cache_root = self._resolve_cache_root(zip_path)
+        self._sig_ctx = inspected.get("sig_ctx")
+        self._content_digest = {}
+        self._signature_state = inspected["signature"]
 
-        # 完整性校验（导出时勾选"防篡改"才有签名）：结论来自上面那次打开
+        # 完整性校验（导出时勾选"防篡改"才有签名）：结论来自上面那次打开；
+        # v2 签名是"待验"，解压时顺手算摘要验（见 _verify_signature_after_extract）
         try:
-            if not inspected["signature_ok"]:
+            if inspected["signature_ok"] is False:
                 self.log.log("warn", f"⚠ 完整性校验未通过：{inspected['signature']}")
                 self.log.log("warn", "更新包可能被改动过；"
                                      "每个文件仍会按 index 哈希校验")
             elif inspected["signature"] == "ok":
                 self.log.log("info", "更新包完整性校验通过")
+            elif inspected["signature"] == "pending":
+                self.log.log("info", "更新包带签名：完整性将在比对解压时校验")
         except Exception:  # noqa: BLE001, S110
             pass
 
@@ -1154,6 +1180,7 @@ class PlayerView(ctk.CTkFrame):
         if reuse:
             self._extract_done.set()
             self._extract_error = []
+            self._check_pending_signature(self._content_digest)
         else:
             self._extract_done = threading.Event()
             self._extract_error = []
@@ -1166,11 +1193,14 @@ class PlayerView(ctk.CTkFrame):
 
         def _extract_all():
             try:
+                digests: dict = {}
+                self._content_digest = digests
                 _n, _bad = _extract_all_members(
                     update_zip, extract_dir,
                     manifest_files
                     if not getattr(self, "_forced_fs_scan", False) else None,
-                    prefix=prefix)
+                    prefix=prefix, content_digest=digests)
+                self._check_pending_signature(digests)
                 if _bad:
                     self._manifest_mismatch = _bad
                     self.ui_post(self._on_manifest_mismatch)

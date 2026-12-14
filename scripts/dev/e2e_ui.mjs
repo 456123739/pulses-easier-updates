@@ -569,6 +569,21 @@ async function basicSuite() {
   const layer = page.locator('[data-kind="sub"]')
   await layer.waitFor({ state: 'visible' })
   check(await packRow.getAttribute('aria-expanded') === 'true', '资源包悬停展开子项')
+  // 悬停已展开时点行名 = 钉住（保持展开），再点一次才收起。
+  // 旧行为是"悬停打开后点一下就关"：鼠标刚停下就点的用户会看到浮层闪没
+  // （真机端到端偶发踩到）。用 dispatchEvent 直接点元素，避开浮层遮挡的干扰。
+  await packRow.dispatchEvent('click')
+  await page.waitForTimeout(220)
+  check(await packRow.getAttribute('aria-expanded') === 'true',
+        '悬停展开后点击行名仍是展开（钉住）')
+  await packRow.dispatchEvent('click')
+  await page.waitForTimeout(220)
+  check(await packRow.getAttribute('aria-expanded') === 'false',
+        '钉住状态下再点行名才收起')
+  await page.mouse.move(4, 4)
+  await packRow.hover()
+  await page.waitForTimeout(260)
+  await layer.waitFor({ state: 'visible' })
   const layerText = await layer.innerText()
   check(layerText.includes('资源包') && layerText.includes('keep.zip'),
         '浮层列出资源包里的每一项', layerText.slice(0, 120))
