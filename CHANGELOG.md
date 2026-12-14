@@ -1,5 +1,40 @@
 # Pulses Easier 更新日志
 
+## v0.13.13 — 装了 WebView2 却仍显示「兼容界面」
+
+### 先分成三种可能，别再靠猜
+
+以前只有一句"本机没有 WebView2 运行时"，分不清是：
+
+1. 真没装；
+2. 装了，但装在程序不去看的位置（用户级安装 / 只由 Edge 自带 / 只在注册表登记）；
+3. 装了也找得到，但**打包里缺 pythonnet**，pywebview 根本起不来。
+
+现在 `probe_runtime()` 返回「能不能 + 人能读的原因」，并且：
+
+* 目录检测扩到 `%LOCALAPPDATA%`、`Program Files`、`Program Files (x86)`
+* 增加 **EdgeUpdate 注册表**检测（`{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` 的 `pv`），
+  有些精简系统文件不在常见目录、只有登记项
+* 只剩 Edge 本体时也**先尝试**用它的内核，而不是直接判死
+* 启动时单独体检 `import clr`（pythonnet）：缺了会明确说"缺少 pythonnet（打包缺组件）"，
+  不再混进"没有运行时"
+* 退出码/异常之外，把完整回溯写进 **exe 同级 `logs/startup-error.txt`**
+  和 `%LOCALAPPDATA%\Pulses Easier\startup-error.txt`；兼容界面横幅也会显示原因
+  与诊断文件位置
+* 需要强行尝试新界面时：设 `PULSES_FORCE_WEB=1`
+
+### 让这类问题以后不可能"绿着发版"
+
+原生窗口验收新增一条硬判据：打包后的 exe 必须在启动日志里写出 `page-ready`
+（新界面真的起来了）。若退回 Tk，日志里有 `web-fallback: <原因>`，验收直接失败
+并打印这条原因——以前探针只验窗口几何，退回兼容界面也照样"通过"。
+
+### 验证
+
+* Python：**849 passed, 1 skipped**（新增 8 条：运行时探测的六种形态、强制开关、非 Windows）
+* 静态门：`pyflakes app main.py` + 函数内 import 遮蔽扫描
+* 原生验收新增「打包后用的是新界面」判据（本版 CI 见 run 记录）
+
 ## v0.13.12 — 修掉"退回旧界面"时的启动崩溃
 
 ```

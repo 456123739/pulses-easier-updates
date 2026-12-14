@@ -294,6 +294,33 @@ def _run_probe(args, exe, probe, user32, gdi32, motion) -> int:
 
     user32.SetForegroundWindow(hwnd)
 
+    # 打包后到底跑的是新界面还是"兼容界面"？日志里只有一种标记：
+    #   page-ready…   → 新界面（pywebview + WebView2）起来了
+    #   web-fallback  → 退回了 Tk，后面跟着原因
+    # 少了这条检查，缺 pythonnet / 缺运行时这类问题会一直"绿着"发版。
+    marker = ""
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        text = ""
+        if log.is_file():
+            try:
+                text = log.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                text = ""
+        if "page-ready" in text:
+            marker = "web"
+            break
+        if "web-fallback" in text:
+            line = next((x for x in text.splitlines() if "web-fallback" in x), "")
+            marker = line.strip()[:160]
+            break
+        time.sleep(0.2)
+    probe.metrics["web_shell"] = marker
+    if not probe.check("打包后用的是新界面（不是兼容界面）", marker == "web",
+                       marker or "日志里既没有 page-ready 也没有 web-fallback"):
+        proc.kill()
+        return probe.save() and 1
+
     # ---- 启动轨迹 + alpha 淡入：一起采样，避免等淡入时错过 240 小窗 ----
     samples: list[dict] = []
     splash_png = probe.out / "01-splash.png"

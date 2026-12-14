@@ -113,29 +113,100 @@ def _cleanup(path: str) -> None:
         pass
 
 
-def runtime_available() -> bool:
-    """本机有没有 WebView2 运行时（没有就别起新界面）。"""
-    if sys.platform != "win32":
-        return True
-    # WebView2 既有机器级安装（Program Files），也有用户级安装
-    # （%LOCALAPPDATA%\Microsoft\EdgeWebView）。Win11 上后者很常见，
-    # 只查 Program Files 会误判成“没有运行时”，把用户静默退回 Tk。
+# WebView2 Evergreen 运行时的固定产品 GUID（EdgeUpdate 用它登记已安装版本）
+WEBVIEW2_CLIENT_GUID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+
+def _runtime_from_registry() -> str:
+    """从 EdgeUpdate 的登记项读 WebView2 版本；返回版本号或空串。
+
+    Win11 上运行时可能只在注册表里登记（文件在 Edge 自己的目录里），
+    只扫 Program Files 会把"装了运行时"的机器误判成没有。
+    """
+    try:
+        import winreg
+    except Exception:                                # noqa: BLE001
+        return ""
+    keys = [
+        (winreg.HKEY_LOCAL_MACHINE,
+         "SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\"
+         + WEBVIEW2_CLIENT_GUID),
+        (winreg.HKEY_LOCAL_MACHINE,
+         "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\" + WEBVIEW2_CLIENT_GUID),
+        (winreg.HKEY_CURRENT_USER,
+         "Software\\Microsoft\\EdgeUpdate\\Clients\\" + WEBVIEW2_CLIENT_GUID),
+    ]
+    for root, path in keys:
+        try:
+            with winreg.OpenKey(root, path) as key:
+                version, _ = winreg.QueryValueEx(key, "pv")
+        except OSError:
+            continue
+        except Exception:                            # noqa: BLE001
+            continue
+        version = str(version or "").strip()
+        if version and version != "0.0.0.0":
+            return version
+    return ""
+
+
+def _on_windows() -> bool:
+    """单独成函数：测试里替换它比改 sys.platform 安全（后者会让 pathlib 走 Windows 分支）。"""
+    return sys.platform == "win32"
+
+
+def probe_runtime() -> tuple[bool, str]:
+    """(能不能起新界面, 人能读的原因)。
+
+    原因会显示在兼容界面的横幅里、也会写进启动错误文件——玩家反馈"装了
+    WebView2 还是兼容界面"时，靠它就能分清是"没装"、"装在哪没找到"，
+    还是"打包缺组件（pythonnet/clr）"。
+    """
+    if not _on_windows():
+        return True, "非 Windows：交给系统 WebKit/GTK"
+    if os.environ.get("PULSES_FORCE_WEB", "").strip():
+        return True, "已按 PULSES_FORCE_WEB 强制尝试新界面"
+
     bases = [os.environ.get("LOCALAPPDATA", ""),
              os.environ.get("ProgramFiles(x86)", ""),
              os.environ.get("ProgramFiles", "")]
+    seen_dir = ""
     for base in bases:
         if not base:
             continue
         root = Path(base) / "Microsoft" / "EdgeWebView" / "Application"
         if not root.is_dir():
             continue
+        seen_dir = str(root)
         try:
             for sub in root.iterdir():
                 if (sub / "msedgewebview2.exe").is_file():
-                    return True
+                    return True, f"找到运行时：{sub}"
         except OSError:
             continue
-    return False
+
+    version = _runtime_from_registry()
+    if version:
+        return True, f"注册表登记了 WebView2 {version}"
+
+    # 最后看一次 Edge 本体：某些精简系统只有 Edge、没有独立运行时目录，
+    # 这时 pywebview 仍可能通过 WebView2Loader 找到内核，值得一试。
+    for base in bases[:1] + bases[1:2]:
+        if not base:
+            continue
+        edge = Path(base) / "Microsoft" / "Edge" / "Application"
+        if edge.is_dir():
+            return True, f"只找到 Edge 本体（{edge}），尝试用它的 WebView2 内核"
+
+    if seen_dir:
+        return False, f"{seen_dir} 存在，但里面没有 msedgewebview2.exe"
+    return False, ("没找到 Microsoft Edge WebView2 运行时"
+                   "（已查 %LOCALAPPDATA%、Program Files、Program Files (x86) 与注册表）")
+
+
+def runtime_available() -> bool:
+    """本机能不能起新界面（没有就别起，否则只会卡在黑窗口）。"""
+    return probe_runtime()[0]
 
 
 if __name__ == "__main__":

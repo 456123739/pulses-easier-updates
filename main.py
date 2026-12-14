@@ -57,6 +57,44 @@ def _start_web_ui() -> int:
     return int(_web_host.run(sys.argv[1:]) or 0)
 
 
+def _write_startup_diag(reason: str, detail: str) -> None:
+    """把"为什么退回兼容界面"写到用户找得到的地方。
+
+    玩家反馈"装了 WebView2 还是兼容界面"时，靠这一份就能分清是没装、
+    装的位置没被识别，还是打包缺组件（pythonnet/clr）——不用再猜。
+    """
+    body = (f"Pulses Easier 启动诊断\n"
+            f"时间：{time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+            f"原因：{reason}\n\n{detail}\n")
+    targets = []
+    try:
+        base = Path(sys.executable).parent if getattr(sys, "frozen", False) \
+            else Path.cwd()
+        targets.append(base / "logs" / "startup-error.txt")
+    except Exception:                                # noqa: BLE001, S110
+        pass
+    try:
+        local = os.environ.get("LOCALAPPDATA") or str(Path.home())
+        targets.append(Path(local) / "Pulses Easier" / "startup-error.txt")
+    except Exception:                                # noqa: BLE001, S110
+        pass
+    for path in targets:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body, encoding="utf-8")
+        except Exception:                            # noqa: BLE001, S110
+            pass
+    # 原生验收用：日志里明确写"这次走的是兼容界面 + 原因"
+    log = os.environ.get("PULSES_WEB_LOG", "")
+    if log:
+        try:
+            Path(log).parent.mkdir(parents=True, exist_ok=True)
+            with open(log, "a", encoding="utf-8") as fh:
+                fh.write(f"web-fallback: {reason}\n")
+        except Exception:                            # noqa: BLE001, S110
+            pass
+
+
 def _saved_ui_mode() -> str:
     """首选项里选的界面；没配过就用 DEFAULT_UI_MODE（"auto"），读配置失败也回落到它。"""
     try:
@@ -78,10 +116,21 @@ if __name__ == "__main__" and _ui in ("web", "auto", ""):
         except Exception:                          # noqa: BLE001, S110
             pass
     try:
-        import webview                             # noqa: F401
+        import webview
+        # 顺手把版本写进日志：反馈"新界面起不来"时能直接对上是哪套依赖
+        print(f"[info] pywebview {getattr(webview, '__version__', '?')}",
+              file=sys.stderr)
         from app.ui_web import launch
-        if not launch.runtime_available():
-            raise RuntimeError("本机没有 WebView2 运行时")
+        _ok, _why = launch.probe_runtime()
+        if not _ok:
+            raise RuntimeError(_why)
+        if sys.platform == "win32":
+            try:
+                import clr
+                _ = getattr(clr, "__file__", "")
+            except Exception as _clr_exc:          # noqa: BLE001
+                raise RuntimeError(
+                    "缺少 pythonnet（打包缺组件），新界面无法启动") from _clr_exc
         if _ui == "web":
             raise SystemExit(_start_web_ui())
         # auto：在本进程里起新界面。打包后的受监督子进程在这套环境里起不来
@@ -104,6 +153,10 @@ if __name__ == "__main__" and _ui in ("web", "auto", ""):
             else:
                 print("[warn] 新界面启动失败，退回 Tk：\n" + _txt,
                       file=sys.stderr)
+        except Exception:                          # noqa: BLE001, S110
+            pass
+        try:
+            _write_startup_diag(_WEB_FALLBACK_REASON, _txt)
         except Exception:                          # noqa: BLE001, S110
             pass
         if _ui == "web":

@@ -125,8 +125,9 @@ class MainWindow(ctk.CTk):
                            height=30)
         bar.grid(row=1, column=0, columnspan=3, sticky="ew")
         bar.grid_propagate(False)
-        text = (f"当前为兼容界面（{reason[:70]}）"
-                " · 新界面需要 Microsoft WebView2 运行时")
+        text = (f"当前为兼容界面（{reason[:80]}）"
+                " · 新界面需要 Microsoft WebView2 运行时"
+                " · 诊断见 exe 同级 logs/startup-error.txt")
         ctk.CTkLabel(bar, text=text, text_color=Color.TEXT_MUTED,
                      font=("Microsoft YaHei UI", 12),
                      anchor="w").pack(side="left", padx=12, pady=4)
