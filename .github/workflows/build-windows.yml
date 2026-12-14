@@ -153,23 +153,27 @@ jobs:
       - name: 冻结版依赖自检（pythonnet / WebView2）
         shell: pwsh
         run: |
-          # windowed 打包没有 stdout，结果以文件为准：exe 同级 logs/self-check.json
+          # windowed 打包没有 stdout，结果以文件为准：exe 同级 logs/self-check.json。
+          # 而且 PowerShell 不会等 GUI 子系统的 exe（`& $exe` 立刻返回、$LASTEXITCODE
+          # 是空的，CI 实测），必须 Start-Process -Wait 拿退出码。
           $exe = "dist/Pulses Easier/Pulses Easier.exe"
           $json = "dist/Pulses Easier/logs/self-check.json"
+          if (-not (Test-Path $exe)) { Write-Host "::error::找不到打包产物 $exe"; exit 1 }
           if (Test-Path $json) { Remove-Item $json -Force }
-          & $exe --self-check
-          $code = $LASTEXITCODE
+          $proc = Start-Process -FilePath $exe -ArgumentList '--self-check' -Wait -PassThru
+          $code = $proc.ExitCode
           Write-Host "exit=$code"
+          $deadline = (Get-Date).AddSeconds(20)
+          while (-not (Test-Path $json) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
           if (-not (Test-Path $json)) {
-            Write-Host "::error::自检没有产出 logs/self-check.json"
+            Write-Host "::error::自检没有产出 logs/self-check.json（exit=$code）"
             exit 1
           }
           $info = Get-Content $json -Raw | ConvertFrom-Json
           $info | ConvertTo-Json -Depth 5 | Write-Host
-          if ($code -ne 0) { Write-Host "::error::冻结版依赖自检未通过（exit=$code）" }
           if (-not $info.pythonnet.ok) { Write-Host "::error::pythonnet 不可用：$($info.pythonnet.detail)"; exit 1 }
           if (-not $info.webview2.ok) { Write-Host "::error::WebView2 不可用：$($info.webview2.detail)"; exit 1 }
-          if ($code -ne 0) { exit 1 }
+          if ($code -ne 0) { Write-Host "::error::冻结版依赖自检未通过（exit=$code）"; exit 1 }
           Write-Host "自检通过：pythonnet=$($info.pythonnet.detail)；webview2=$($info.webview2.detail)"
 
       # 打包壳原生验收：真启动（splash→展开→主界面）、圆角/透明、系统按钮、
