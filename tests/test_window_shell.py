@@ -237,3 +237,66 @@ class WindowApiCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OsAnimationsCase(unittest.TestCase):
+    """系统关了动画时，宿主必须自己把窗口直接放到目标尺寸。
+
+    WebView2 里 `prefers-reduced-motion` 可能在浏览器进程启动时就定死，
+    页面照样请求 animate=True —— 真机验收撞到过"系统关了动画它还在动"。
+    """
+
+    def test_expand_is_instant_when_os_disables_animations(self):
+        from app.ui_web import api as api_mod
+        from app.ui_web import window_shell as ws
+
+        calls = []
+
+        class Win:
+            pass
+
+        api = api_mod.Api.__new__(api_mod.Api)      # 只测这一段，绕开构造依赖
+        api._window = Win()
+        api.expanded = False
+        api.window_target = (1200, 620)
+        api._startup_note = lambda text: calls.append(text)
+        api._lock = __import__("threading").RLock()
+
+        def fake_expand(win, target, **kw):
+            calls.append(f"expand duration={kw.get('duration', 'default')}")
+            return target
+
+        with mock.patch.object(api_mod.Api, "_os_animations_enabled",
+                               staticmethod(lambda: False)), \
+                mock.patch.object(ws, "expand", side_effect=fake_expand):
+            out = api.window_expand(True)
+        self.assertTrue(any("animate=False" in c for c in calls), calls)
+        self.assertTrue(any("duration=0" in c for c in calls), calls)
+        self.assertEqual(out["target"], [1200, 620])
+
+    def test_expand_keeps_animation_when_os_allows(self):
+        from app.ui_web import api as api_mod
+        from app.ui_web import window_shell as ws
+
+        calls = []
+
+        class Win:
+            pass
+
+        api = api_mod.Api.__new__(api_mod.Api)
+        api._window = Win()
+        api.expanded = False
+        api.window_target = (1200, 620)
+        api._startup_note = lambda text: calls.append(text)
+        api._lock = __import__("threading").RLock()
+
+        def fake_expand(win, target, **kw):
+            calls.append(f"expand duration={kw.get('duration', 'default')}")
+            return target
+
+        with mock.patch.object(api_mod.Api, "_os_animations_enabled",
+                               staticmethod(lambda: True)), \
+                mock.patch.object(ws, "expand", side_effect=fake_expand):
+            api.window_expand(True)
+        self.assertTrue(any("animate=True" in c for c in calls), calls)
+        self.assertTrue(any("duration=default" in c for c in calls), calls)

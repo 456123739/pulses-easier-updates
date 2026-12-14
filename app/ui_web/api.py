@@ -206,6 +206,12 @@ class Api:
             self.expanded = True
             target = getattr(self, "window_target", (1440, 860))
             note = getattr(self, "_startup_note", lambda text: None)
+            # 系统级"减少动画"由宿主兜底：前端读的是 prefers-reduced-motion，
+            # WebView2 浏览器进程可能在启动时就缓存了系统设置，于是系统里明明
+            # 关了动画、页面还是请求 animate=True（真机验收就撞到过）。
+            # 首选项里的「窗口动画」由前端自己判断，不在这里重复。
+            if animate and not self._os_animations_enabled():
+                animate = False
             note(f"window-expand request animate={animate} target={target}")
             started = time.perf_counter()
             from .window_shell import expand
@@ -213,6 +219,15 @@ class Api:
             note(f"window-expand complete animate={animate} target={actual} "
                  f"elapsed_ms={(time.perf_counter() - started) * 1000:.1f}")
             return {"expanding": False, "target": list(actual)}
+
+    @staticmethod
+    def _os_animations_enabled() -> bool:
+        """系统"显示动画"开关；非 Windows / 查不到时按"允许"。"""
+        try:
+            from .window_shell import os_animations_enabled
+            return bool(os_animations_enabled())
+        except Exception:                            # noqa: BLE001
+            return True
 
     def window_minimize(self) -> dict:
         self._win().minimize()

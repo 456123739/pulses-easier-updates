@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+import os
 import sys
 import time
 
@@ -222,6 +223,28 @@ def clear_window_rounding() -> None:
         return
     user32, _g, _c, _w = _win32()
     user32.SetWindowRgn(hwnd, None, True)
+
+
+def os_animations_enabled() -> bool:
+    """系统"显示动画"开关（Win11 设置 → 辅助功能 → 视觉效果）。
+
+    新界面的窗口展开动画由**宿主**兜底：页面可能没读到 `prefers-reduced-motion`
+    （WebView2 在浏览器进程启动时就缓存了系统设置），而系统里明明关了动画。
+    这里直接问 Win32，两个来源取"与"。
+    """
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        spi_get = 0x1042                 # SPI_GETCLIENTAREAANIMATION
+        value = ctypes.c_int(1)
+        ok = ctypes.windll.user32.SystemParametersInfoW(
+            spi_get, 0, ctypes.byref(value), 0)
+        if not ok:
+            return True                  # 查不到就别拦着
+        return bool(value.value)
+    except Exception:                    # noqa: BLE001
+        return True
 
 
 def expand(window, target: tuple[int, int],
