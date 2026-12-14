@@ -42,7 +42,7 @@ from ..core.differ import DiffResult, diff_from_manifest, diff_packs_parallel
 from ..core.downloader import DownloadTask
 from ..core.mrpack import (is_reserved_root_name, locate_content_root,
                            merge_files, parse_mrpack)
-from ..core.pack_detector import PackKind, detect_pack_kind
+from ..core.pack_detector import PackKind
 from ..core.packio import _extract_all_members, _extract_root_members, _zip_layout
 from ..core.updater import (PlanSource, SourceLayer, build_plan,
                             execute_plan, verify_after_update)
@@ -299,18 +299,18 @@ class Flow:
             raise FlowError(f"文件不存在：{path}")
         if path.suffix.lower() not in (".zip", ".mrpack", ".eapack"):
             raise FlowError("请选择 .zip / .mrpack / .eapack 文件")
-        kind, err = detect_pack_kind(path)
+        # 一次打开拿齐类型 / 签名 / 日志：以前这里会为三件事各开一次容器，
+        # EAPK2 的索引块（文件尾部）每次都要重新解压。
+        inspected = eapack_mod.inspect_update(path)
+        kind, err = inspected["kind"], inspected["error"]
         if kind == PackKind.UNKNOWN:
             raise FlowError(f"无法识别：{err}")
         signature = "unsigned"
         if kind == PackKind.UPDATE:
-            try:
-                ok, reason = eapack_mod.verify_signature(path)
-            except Exception as exc:  # noqa: BLE001
-                raise FlowError(f"无法校验更新包完整性：{exc}") from exc
-            if not ok:
-                raise FlowError(f"更新包完整性校验未通过：{reason}")
-            signature = "ok" if not reason else reason
+            if not inspected["signature_ok"]:
+                raise FlowError(
+                    f"更新包完整性校验未通过：{inspected['signature']}")
+            signature = inspected["signature"]
 
         with self._lock:
             if self._transition_busy():
@@ -328,12 +328,9 @@ class Flow:
         info = {"path": str(path), "name": path.name,
                 "size": path.stat().st_size, "kind": kind.value,
                 "signature": signature}
-        try:
-            md = eapack_mod.read_changelog(path)
-            self.changelog = md or ""
-            info["changelog"] = bool(md)
-        except Exception:                                   # noqa: BLE001
-            self.changelog = ""
+        md = inspected.get("changelog") or ""
+        self.changelog = md
+        info["changelog"] = bool(md)
         with self._lock:
             self.update_info = info
         label = "更新包" if kind == PackKind.UPDATE else "导出包"

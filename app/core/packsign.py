@@ -55,27 +55,37 @@ def compute_signature_v2(settings: dict, manifest: dict,
                           .encode("utf-8")).hexdigest()
 
 
-def content_entries(path: Path) -> list[tuple[str, int, str]]:
-    """逐条读包内文件算内容 sha1（v2 校验口径，含存档还原后的逻辑内容）。"""
+def content_entries(path: Path, reader=None) -> list[tuple[str, int, str]]:
+    """逐条读包内文件算内容 sha1（v2 校验口径，含存档还原后的逻辑内容）。
+
+    `reader` 可由调用方传入已打开的容器：一次导入里"识别类型 / 校验签名 /
+    读日志"共用同一个 reader，EAPK2 的索引块只解压一次。
+    """
     from . import container as ct
 
-    out: list[tuple[str, int, str]] = []
+    if reader is not None:
+        return _content_entries_reader(reader)
+
     with ct.open_container(path) as reader:
-        for name in reader.names:
-            if name == MANIFEST_FILE or name.endswith("/"):
-                continue
-            info = reader.entries.get(name) or {}
-            if info.get("transform"):
-                data = reader.read(name)          # 逻辑内容
-                out.append((name, len(data),
-                            hashlib.sha1(data).hexdigest()))
-                continue
-            digest = hashlib.sha1()
-            size = 0
-            for chunk in reader.iter_chunks(name):
-                digest.update(chunk)
-                size += len(chunk)
-            out.append((name, size, digest.hexdigest()))
+        return _content_entries_reader(reader)
+
+
+def _content_entries_reader(reader) -> list[tuple[str, int, str]]:
+    out: list[tuple[str, int, str]] = []
+    for name in reader.names:
+        if name == MANIFEST_FILE or name.endswith("/"):
+            continue
+        info = reader.entries.get(name) or {}
+        if info.get("transform"):
+            data = reader.read(name)              # 逻辑内容
+            out.append((name, len(data), hashlib.sha1(data).hexdigest()))
+            continue
+        digest = hashlib.sha1()
+        size = 0
+        for chunk in reader.iter_chunks(name):
+            digest.update(chunk)
+            size += len(chunk)
+        out.append((name, size, digest.hexdigest()))
     return out
 
 

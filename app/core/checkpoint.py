@@ -99,17 +99,58 @@ def save_checkpoint(cp: Checkpoint) -> bool:
 
 
 def _from_dict(data: dict, fallback_root: str = "") -> Checkpoint:
-    done = list(data.get("done", []))
+    """从 JSON 还原；字段类型不对就当没有（半截/被改过的文件不许带崩启动）。"""
+    def _list(key: str) -> list:
+        raw = data.get(key)
+        return list(raw) if isinstance(raw, (list, tuple)) else []
+
+    def _int(key: str, default: int) -> int:
+        try:
+            return int(data.get(key, default) or default)
+        except (TypeError, ValueError):
+            return default
+
+    def _float(key: str, default: float) -> float:
+        try:
+            return float(data.get(key, default) or default)
+        except (TypeError, ValueError):
+            return default
+
+    done = _list("done")
     return Checkpoint(
-        pack_root=data.get("pack_root", fallback_root),
-        stage=data.get("stage", ""),
-        done=done,
-        remaining=list(data.get("remaining", [])),
-        new_root=data.get("new_root", ""),
-        updated_at=float(data.get("updated_at", 0.0) or 0.0),
-        failed=list(data.get("failed", [])),
-        done_count=int(data.get("done_count", len(done)) or 0),
+        pack_root=str(data.get("pack_root") or fallback_root or ""),
+        stage=str(data.get("stage") or ""),
+        done=[str(x) for x in done],
+        remaining=[str(x) for x in _list("remaining")],
+        new_root=str(data.get("new_root") or ""),
+        updated_at=_float("updated_at", 0.0),
+        failed=[x for x in _list("failed") if isinstance(x, dict)],
+        done_count=_int("done_count", len(done)),
     )
+
+
+def _read_cp(path: Path) -> Checkpoint | None:
+    """读一个检查点文件：主文件坏了就试原子写留下的 .tmp（自愈）。
+
+    `_write_cp` 是"写 .tmp → os.replace"，断电时可能只留下 .tmp；以前这种情况
+    直接当"没有检查点"，玩家的续传入口就凭空消失了。
+    """
+    for candidate in (path, path.with_name(path.name + ".tmp")):
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+        except Exception:  # noqa: BLE001, S112
+            continue
+        if not isinstance(data, dict):
+            continue
+        try:
+            cp = _from_dict(data)
+        except Exception:  # noqa: BLE001, S112
+            continue
+        if cp.pack_root:
+            return cp
+    return None
 
 
 # done 列表最多保留这么多条（只影响人看的信息量，不影响"是否中断"的判断）
@@ -192,13 +233,10 @@ def load_checkpoint(pack_root) -> Checkpoint | None:
     path = checkpoint_path(pack_root)
     if path is None:
         return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        return None
-    if not isinstance(data, dict):
-        return None
-    return _from_dict(data, str(pack_root))
+    cp = _read_cp(path)
+    if cp is not None:
+        return cp
+    return None
 
 
 def scan_checkpoints() -> list[Checkpoint]:
@@ -214,14 +252,8 @@ def scan_checkpoints() -> list[Checkpoint]:
     result: list[Checkpoint] = []
     try:
         for path in d.glob("*.json"):
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001, S112
-                continue
-            if not isinstance(data, dict):
-                continue
-            cp = _from_dict(data)
-            if not cp.pack_root:
+            cp = _read_cp(path)
+            if cp is None or not cp.pack_root:
                 continue
             if cp.stage in ("done", "applied"):
                 clear_checkpoint(Path(cp.pack_root))

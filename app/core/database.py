@@ -14,6 +14,7 @@ database.py — 数据库路径与配置管理
 import json
 import os
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -337,6 +338,29 @@ _HIDDEN_DOWNLOAD_KEYS = {"file_threads", "downgrade_after"}
 # ----------------------------------------------------------------------
 # 程序级配置
 # ----------------------------------------------------------------------
+# config.json 的读-改-写要串行：两个线程各自"读全量 → 改一段 → 写全量"时，
+# 后写的会把先写的整段覆盖掉（白名单和下载参数同时保存就会丢一边）。
+# 这是进程内锁；应用的写入口都在这一个文件里，覆盖同进程所有调用方。
+_CFG_LOCK = threading.RLock()
+
+
+def update_db_config(mutate) -> bool:
+    """在锁里做一次"读全量 → mutate(cfg) → 写回"，避免并发丢更新。
+
+    `mutate` 直接修改传入的 dict；返回 False 表示没有数据库或写盘失败。
+    """
+    with _CFG_LOCK:
+        # 新建的库还没有 config.json：空 dict 是合法起点（以前这里返回 False，
+        # 结果"第一次保存设置"被吞掉，界面上看着保存了、读回来还是默认值）。
+        cfg = load_db_config() or {}
+        try:
+            mutate(cfg)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] 修改配置失败：{exc}", file=sys.stderr)
+            return False
+        return save_db_config(cfg)
+
+
 def load_app_config() -> dict:
     try:
         if _APP_CFG.is_file():
@@ -460,9 +484,10 @@ def get_ui_mode() -> str:
 
 
 def set_ui_mode(mode: str) -> None:
-    cfg = load_app_config()
-    cfg["ui_mode"] = mode if mode in ("tk", "web", "auto") else DEFAULT_UI_MODE
-    save_app_config(cfg)
+    with _CFG_LOCK:                     # 与库配置同一把锁：都写 ~/.pulses_easier
+        cfg = load_app_config() or {}
+        cfg["ui_mode"] = mode if mode in ("tk", "web", "auto") else DEFAULT_UI_MODE
+        save_app_config(cfg)
 
 
 def get_whitelist() -> list[str]:
@@ -471,7 +496,6 @@ def get_whitelist() -> list[str]:
 
 
 def set_whitelist(items: list[str]) -> bool:
-    cfg = load_db_config()
     clean: list[str] = []
     seen: set[str] = set()
     for it in items:
@@ -480,8 +504,11 @@ def set_whitelist(items: list[str]) -> bool:
             continue
         seen.add(s)
         clean.append(s)
-    cfg["whitelist"] = clean
-    return save_db_config(cfg)
+
+    def mutate(cfg: dict) -> None:
+        cfg["whitelist"] = clean
+
+    return update_db_config(mutate)
 
 
 def get_scan_list() -> list[str]:
@@ -538,12 +565,13 @@ def _get_section(section: str, defaults: dict) -> dict:
 
 
 def _set_section(section: str, defaults: dict, opts: dict):
-    cfg = load_db_config()
-    cur = dict(defaults)
-    cur.update(cfg.get(section, {}))
-    cur.update(opts)
-    cfg[section] = cur
-    save_db_config(cfg)
+    def mutate(cfg: dict) -> None:
+        cur = dict(defaults)
+        cur.update(cfg.get(section, {}))
+        cur.update(opts)
+        cfg[section] = cur
+
+    update_db_config(mutate)
 
 
 # 旧版本默认值 → 新版本默认值（仅在用户未修改过该项时升级）

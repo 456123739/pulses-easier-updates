@@ -48,7 +48,7 @@ from ..core.mrpack import (
 )
 from ..core.packio import (_extract_all_members, _extract_root_members,
                           _zip_layout)
-from ..core.pack_detector import PackKind, detect_pack_kind
+from ..core.pack_detector import PackKind
 from ..core.pack_info import ModpackInfo, read_modpack_info
 from ..core.state import AppState
 from ..core.updater import (
@@ -728,7 +728,10 @@ class PlayerView(ctk.CTkFrame):
             return
 
         zip_path = candidates[0]
-        kind, err = detect_pack_kind(zip_path)
+        # 一次打开拿齐"类型 / 签名 / 更新日志"：以前这里会为三件事各开一次
+        # 容器，EAPK2 的索引块每次都要重新解压（大包几十到几百毫秒）。
+        inspected = eapack_mod.inspect_update(zip_path)
+        kind, err = inspected["kind"], inspected["error"]
         if kind == PackKind.UNKNOWN:
             self.log.log("error", f"无法识别：{err}")
             return
@@ -755,14 +758,13 @@ class PlayerView(ctk.CTkFrame):
         self.pack_kind = kind
         self._cache_root = self._resolve_cache_root(zip_path)
 
-        # 完整性校验（导出时勾选"防篡改"才有签名）
+        # 完整性校验（导出时勾选"防篡改"才有签名）：结论来自上面那次打开
         try:
-            ok, reason = eapack_mod.verify_signature(zip_path)
-            if not ok:
-                self.log.log("warn", f"⚠ 完整性校验未通过：{reason}")
+            if not inspected["signature_ok"]:
+                self.log.log("warn", f"⚠ 完整性校验未通过：{inspected['signature']}")
                 self.log.log("warn", "更新包可能被改动过；"
                                      "每个文件仍会按 index 哈希校验")
-            elif reason == "":
+            elif inspected["signature"] == "ok":
                 self.log.log("info", "更新包完整性校验通过")
         except Exception:  # noqa: BLE001, S110
             pass
@@ -798,7 +800,7 @@ class PlayerView(ctk.CTkFrame):
         self._changelog_render_token += 1
 
         try:
-            md = eapack_mod.read_changelog(zip_path)
+            md = inspected.get("changelog") or None
             if md:
                 self._changelog_md = md
                 self.log.log("info", "已读取更新日志，正在后台渲染…")

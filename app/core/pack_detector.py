@@ -54,6 +54,11 @@ def detect_pack_kind(zip_path: Path) -> tuple[PackKind, str]:
         return PackKind.UNKNOWN, f"读取失败：{e}"
 
 
+def detect_names(names) -> tuple[PackKind, str]:
+    """按包内文件名判定类型（已打开容器时用，避免为了判定再开一次）。"""
+    return _detect(list(names))
+
+
 def _detect(names: list[str]) -> tuple[PackKind, str]:
     has_settings = _SETTINGS in names
     has_manifest = _MANIFEST in names
