@@ -57,6 +57,14 @@ def _start_web_ui() -> int:
     return int(_web_host.run(sys.argv[1:]) or 0)
 
 
+def _warn(text: str) -> None:
+    """写一行诊断到 stderr：windowed 打包里 sys.stderr 可能是 None，不能让它崩。"""
+    try:
+        print(text, file=sys.stderr)
+    except Exception:                                # noqa: BLE001, S110
+        pass
+
+
 def _write_startup_diag(reason: str, detail: str) -> None:
     """把"为什么退回兼容界面"写到用户找得到的地方。
 
@@ -95,6 +103,50 @@ def _write_startup_diag(reason: str, detail: str) -> None:
             pass
 
 
+def _self_check() -> int:
+    """`Pulses Easier.exe --self-check`：不建窗口，把启动依赖一次问清。
+
+    打包后最难查的就是 pythonnet(.NET 运行时) 与 WebView2 运行时这两层。
+    结论打成 JSON（stdout + exe 同级 logs/self-check.json），用户复制一句、
+    CI 也能直接断言——不用再靠"兼容界面横幅"远程猜。
+    """
+    import json as _json
+    from app.core import __version__ as _version
+    from app.ui_web import launch as _launch
+
+    web_ok, web_why = _launch.probe_runtime()
+    clr_ok, clr_why = _launch.clr_probe()
+    try:
+        import webview as _wv
+        pywebview = getattr(_wv, "__version__", "?")
+    except Exception as _exc:                        # noqa: BLE001
+        pywebview = f"import 失败：{_exc.__class__.__name__}: {_exc}"
+    info = {
+        "version": str(_version),
+        "python": ".".join(str(x) for x in sys.version_info[:3]),
+        "frozen": bool(getattr(sys, "frozen", False)),
+        "platform": sys.platform,
+        "webview2": {"ok": web_ok, "detail": web_why},
+        "pythonnet": {"ok": clr_ok, "detail": clr_why},
+        "pywebview": pywebview,
+    }
+    text = _json.dumps(info, ensure_ascii=False, indent=2)
+    if not info["pythonnet"]["ok"] or not info["webview2"]["ok"]:
+        _warn("[warn] 依赖自检未通过：\n" + text)
+    try:
+        print(text)
+    except Exception:                                # noqa: BLE001, S110
+        pass
+    try:
+        base = Path(sys.executable).parent if getattr(sys, "frozen", False) \
+            else Path.cwd()
+        (base / "logs").mkdir(parents=True, exist_ok=True)
+        (base / "logs" / "self-check.json").write_text(text, encoding="utf-8")
+    except Exception:                                # noqa: BLE001, S110
+        pass
+    return 0 if (web_ok and clr_ok) else 1
+
+
 def _saved_ui_mode() -> str:
     """首选项里选的界面；没配过就用 DEFAULT_UI_MODE（"auto"），读配置失败也回落到它。"""
     try:
@@ -104,9 +156,16 @@ def _saved_ui_mode() -> str:
         return "tk"
 
 
+if __name__ == "__main__" and "--self-check" in sys.argv:
+    # 依赖体检：不建窗口、不读首选项，退出码 = 两层依赖是否都就绪
+    raise SystemExit(_self_check())
+
 _ui = (os.environ.get("PULSES_UI", "").strip().lower()
        or _saved_ui_mode())
 _WEB_FALLBACK_REASON = ""
+# pythonnet 自检结论（在下面的 try 里赋值；先置空，保证任何一步提前失败时
+# 回退分支也能安全引用 —— 别再踩"函数内/异常分支里变量还没赋值"的坑）
+_clr_why = ""
 # 只有"当作脚本运行"才启动界面：测试/CI 里 import main 不能顺手拉起一个窗口
 if __name__ == "__main__" and _ui in ("web", "auto", ""):
     _stage = os.environ.get("PULSES_E2E_STAGE", "")
@@ -118,19 +177,18 @@ if __name__ == "__main__" and _ui in ("web", "auto", ""):
     try:
         import webview
         # 顺手把版本写进日志：反馈"新界面起不来"时能直接对上是哪套依赖
-        print(f"[info] pywebview {getattr(webview, '__version__', '?')}",
-              file=sys.stderr)
+        _warn(f"[info] pywebview {getattr(webview, '__version__', '?')}")
         from app.ui_web import launch
         _ok, _why = launch.probe_runtime()
         if not _ok:
             raise RuntimeError(_why)
         if sys.platform == "win32":
-            try:
-                import clr
-                _ = getattr(clr, "__file__", "")
-            except Exception as _clr_exc:          # noqa: BLE001
-                raise RuntimeError(
-                    "缺少 pythonnet（打包缺组件），新界面无法启动") from _clr_exc
+            _clr_ok, _clr_why = launch.clr_probe()
+            if not _clr_ok:
+                # 别在这里判死：pythonnet 有自己的运行时兜底（默认 → coreclr），
+                # 我们抢先拦下只会把"能跑的机器"也退回兼容界面。留痕，让
+                # pywebview 真去起一次；真失败时带上来的是它的原始异常。
+                _warn(f"[warn] pythonnet 自检没通过：{_clr_why}")
         if _ui == "web":
             raise SystemExit(_start_web_ui())
         # auto：在本进程里起新界面。打包后的受监督子进程在这套环境里起不来
@@ -143,6 +201,9 @@ if __name__ == "__main__" and _ui in ("web", "auto", ""):
         raise
     except Exception as _exc:                      # noqa: BLE001
         _WEB_FALLBACK_REASON = str(_exc) or _exc.__class__.__name__
+        if _clr_why and "pythonnet" not in _WEB_FALLBACK_REASON \
+                and "clr" not in _WEB_FALLBACK_REASON.lower():
+            _WEB_FALLBACK_REASON += f"（pythonnet 自检：{_clr_why}）"
         import traceback as _tb
         _txt = _tb.format_exc()
         _log = Path(os.environ.get("PULSES_E2E_REPORT", "") + ".err") \

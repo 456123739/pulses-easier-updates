@@ -204,6 +204,63 @@ def probe_runtime() -> tuple[bool, str]:
                    "（已查 %LOCALAPPDATA%、Program Files、Program Files (x86) 与注册表）")
 
 
+def _try_import_clr():
+    """导入 pythonnet（`clr`）：允许环境变量指定 .NET 运行时。"""
+    import clr
+    return clr
+
+
+def _self_heal_clr() -> tuple[bool, str]:
+    """没有 clr 模块时，直接用 pythonnet 加载 .NET 运行时。
+
+    等价于 pythonnet 自带的 `clr.py`（`from pythonnet import load; load()`），
+    但把它写在代码里，打包漏收那个文件也能起来。
+    """
+    try:
+        import pythonnet
+        pythonnet.load()
+    except Exception as exc:                          # noqa: BLE001
+        return False, f"{exc.__class__.__name__}: {exc}"
+    try:
+        _try_import_clr()
+    except Exception as exc:                          # noqa: BLE001
+        return False, f"运行时已加载但 clr 仍不可用：{exc.__class__.__name__}: {exc}"
+    return True, "pythonnet 就绪（自愈：直接 load 运行时）"
+
+
+def clr_probe() -> tuple[bool, str]:
+    """新界面在 Windows 上要 pythonnet；返回 (可用, 人能读的说明)。
+
+    失败要分清（玩家反馈"缺 pythonnet"时靠这句定位）：
+      * 顶层 clr 模块不在包里 → 能自愈的先自愈（pythonnet.load），
+        治不了才报"打包缺 clr 模块"；
+      * 模块在、.NET 运行时加载失败 → 把真实报错原样带上
+        （缺 .NET Framework / 位数不对 / 被杀软拦，报错各不相同）。
+
+    注意：不在这里替 pywebview 抢着改 `PYTHONNET_RUNTIME=coreclr` ——
+    coreclr 还要求 `PYTHONNET_CORECLR_RUNTIME_CONFIG` 指向合法的
+    runtimeconfig，只改前者只会换来一个更难懂的错。真起不来时宿主会退回
+    兼容界面，并把 webview 的原始异常写进诊断文件。
+    """
+    if not _on_windows():
+        return True, "非 Windows 不需要 pythonnet"
+    try:
+        _try_import_clr()
+        return True, "pythonnet 就绪"
+    except Exception as _first:                       # noqa: BLE001
+        first = f"{_first.__class__.__name__}: {_first}"
+        missing = isinstance(_first, ModuleNotFoundError) \
+            and "clr" in str(_first)
+    if not missing:
+        return False, f"pythonnet 加载 .NET 运行时失败（{first}）"
+    # 打包里少了顶层 clr.py：pythonnet.load() 初始化 Python.Runtime.dll 时
+    # 会把 clr 装进 sys.modules，之后 import clr 就能拿到。
+    ok, why = _self_heal_clr()
+    if ok:
+        return True, why
+    return False, f"打包里没有 clr 模块（{first}；自愈失败：{why}）"
+
+
 def runtime_available() -> bool:
     """本机能不能起新界面（没有就别起，否则只会卡在黑窗口）。"""
     return probe_runtime()[0]

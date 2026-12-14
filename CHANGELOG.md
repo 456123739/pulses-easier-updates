@@ -1,5 +1,45 @@
 # Pulses Easier 更新日志
 
+## v0.13.14 — 诊断文件只说「缺少 pythonnet」没有信息
+
+### 真实报错不再被压成一句话
+
+以前只要 `import clr` 失败就统一报"缺少 pythonnet（打包缺组件）"，
+三种完全不同的故障看起来一模一样。现在：
+
+* **模块不在包里**（`ModuleNotFoundError: No module named 'clr'`）→ 先自愈：
+  直接 `pythonnet.load()` 初始化 `Python.Runtime.dll`（等价于 pythonnet 自带
+  的 `clr.py`），包里漏了那个顶层文件也能起来；
+* 自愈也不行 → 明说「打包里没有 clr 模块」，并附自愈失败的原始报错；
+* **模块在、.NET 运行时加载失败** → 原样带上真实异常
+  （缺 .NET Framework、位数不对、被杀软拦，报错各不相同）。
+
+打包侧同时补上：`pulses-easier.spec` 显式把顶层 `clr.py` 当数据放进
+`_internal/`（`collect_all("pythonnet")` 收不到它），日志里会打印收了哪个路径。
+
+### 不再"抢跑"判死
+
+`pythonnet` 自检失败不再直接阻断新界面：留痕后让 pywebview 真去起一次，
+真失败时带上来的是它的原始异常（兼容界面横幅/诊断文件里就是真实原因）。
+顺带去掉了一个只会更难懂的补救：只设 `PYTHONNET_RUNTIME=coreclr` 而不给
+`PYTHONNET_CORECLR_RUNTIME_CONFIG`，换来的只是另一个错。
+
+### 新增 `--self-check`
+
+```
+Pulses Easier.exe --self-check
+```
+
+不建窗口，把 pythonnet / WebView2 / pywebview / 版本一次问清，输出 JSON 并写
+exe 同级 `logs/self-check.json`；两层依赖都就绪时退出码 0。玩家只需发这一个
+文件，CI 也用它断言打包产物真的能用。
+
+### 验证
+
+* Python：**857 passed, 1 skipped**（新增 6 条：自愈、真实报错、非 Windows、`--self-check`）
+* Windows CI 新增一步「冻结版依赖自检」，在**打包产物**上跑 `--self-check`，
+  `pythonnet` / `webview2` 任一不 ok 即失败
+
 ## v0.13.13 — 装了 WebView2 却仍显示「兼容界面」
 
 ### 先分成三种可能，别再靠猜

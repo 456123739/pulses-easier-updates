@@ -1,0 +1,15 @@
+{
+  "version": "0.13.13",
+  "python": "3.11.2",
+  "frozen": false,
+  "platform": "linux",
+  "webview2": {
+    "ok": true,
+    "detail": "非 Windows：交给系统 WebKit/GTK"
+  },
+  "pythonnet": {
+    "ok": true,
+    "detail": "非 Windows 不需要 pythonnet"
+  },
+  "pywebview": "?"
+}

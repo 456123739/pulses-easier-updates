@@ -65,6 +65,18 @@ try:
             hiddenimports += _h
         except Exception as _exc:                 # noqa: BLE001
             print(f"[warn] collect_all({_pkg}) 失败：{_exc}")
+    # pythonnet 的 `clr` 是**顶层模块**（site-packages/clr.py 一个 96 字节的
+    # 装载器），collect_all("pythonnet") 收不到它；实测打包产物里缺这一层时
+    # 新界面直接起不来（"缺少 pythonnet"）。这里显式把它当数据放进去：
+    # 冻结后 sys.path 含 _MEIPASS（_internal），有 clr.py 就能 import。
+    try:
+        import clr as _clr_top
+        _clr_file = getattr(_clr_top, "__file__", "")
+        if _clr_file:
+            datas.append((_clr_file, "."))
+            print(f"[info] 打包 clr 顶层模块：{_clr_file}")
+    except Exception as _exc:                     # noqa: BLE001
+        print(f"[warn] 没能显式打包 clr 顶层模块：{_exc}")
 except Exception:                                 # noqa: BLE001
     print("[info] 未安装 pywebview，更新日志预览将降级为系统浏览器")
 
