@@ -70,11 +70,17 @@ try:
     # 新界面直接起不来（"缺少 pythonnet"）。这里显式把它当数据放进去：
     # 冻结后 sys.path 含 _MEIPASS（_internal），有 clr.py 就能 import。
     try:
-        import clr as _clr_top
-        _clr_file = getattr(_clr_top, "__file__", "")
-        if _clr_file:
-            datas.append((_clr_file, "."))
-            print(f"[info] 打包 clr 顶层模块：{_clr_file}")
+        # 只找文件、不 import：`import clr` 会立刻加载 .NET，之后
+        # clr.__file__ 是 "unknown"（模块由运行时提供），拿它当数据源会让
+        # PyInstaller 报 "Unable to find ...\unknown"（CI 实测）。
+        import importlib.util as _ilu
+        _spec = _ilu.find_spec("clr")
+        _origin = str(getattr(_spec, "origin", "") or "")
+        if _origin and _origin != "unknown" and Path(_origin).is_file():
+            datas.append((_origin, "."))
+            print(f"[info] 打包 clr 顶层模块：{_origin}")
+        else:
+            print(f"[info] clr 没有独立文件（运行时提供）：{_origin or 'n/a'}")
     except Exception as _exc:                     # noqa: BLE001
         print(f"[warn] 没能显式打包 clr 顶层模块：{_exc}")
 except Exception:                                 # noqa: BLE001
