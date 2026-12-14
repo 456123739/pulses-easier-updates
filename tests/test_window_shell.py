@@ -157,6 +157,14 @@ class WindowApiCase(unittest.TestCase):
         self.ctl.can_close.return_value = True
         self.api = Api(self.ctl, self.bus, e2e=False)
         self.win = FakeWindow()
+        # 这些用例测的是"展开请求的连通性"，与系统动画开关无关。
+        # 真实 Windows 机器（CI runner 就是）常常把系统动画关着，不固定成
+        # "允许"的话，宿主会把 animate 改成 False、expand 多带一个 duration，
+        # 桩就接不住了 —— 那是另一条用例（OsAnimationsCase）负责覆盖的。
+        patcher = mock.patch.object(Api, "_os_animations_enabled",
+                                    staticmethod(lambda: True))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_no_window_in_browser(self):
         res = self.api.invoke("window.minimize", {})
