@@ -799,14 +799,36 @@ async function basicSuite(fx: BasicFixture, work: string): Promise<void> {
   need(dynamicRows.some((row) => row.name === 'resourcepacks'
     && row.subs?.some((sub) => sub.name === 'keep.zip')), '实例资源包子项夹具存在')
   for (const row of dynamicRows) {
-    const rowEl = scopeRow(row.name)
-    const nameBtn = rowEl?.querySelector<HTMLButtonElement>(`button[aria-label="${row.name}"]`)
-    check(nameBtn?.getAttribute('aria-expanded') === 'false', `${row.name} 子项默认收起`)
+    // 等行真的在 DOM 里再判：真机上快照刷新与渲染之间会有一瞬行不在
+    // （以前这里直接查，偶发"默认收起"失败、紧接着"点击后展开"也失败）。
+    const rowEl = await waitFor(() => scopeRow(row.name), 5000)
+    // 真机/小窗口里这行可能在可滚动列表的可视区之外：程序点击看得见的按钮没问题，
+    // 但点到看不见的行时产品会立刻把浮层收回去（锚点不在视野里），必须先滚进来。
+    rowEl?.scrollIntoView({ block: 'center' })
+    await sleep(120)
+    const nameBtn = scopeRow(row.name)?.querySelector<HTMLButtonElement>(`button[aria-label="${row.name}"]`)
+    check(Boolean(await waitFor(() =>
+      scopeRow(row.name)?.querySelector<HTMLButtonElement>(`button[aria-label="${row.name}"]`)
+        ?.getAttribute('aria-expanded') === 'false', 3000)),
+      `${row.name} 子项默认收起`, JSON.stringify({
+        row: !!rowEl, btn: !!nameBtn,
+        expanded: nameBtn?.getAttribute('aria-expanded') ?? null,
+        scopeRows: Array.from(document.querySelectorAll('[data-scope-row]'))
+          .map((el) => el.getAttribute('data-scope-row')).slice(0, 12),
+      }))
     nameBtn?.click()
-    need(!!(await waitFor(() => {
+    const expandedOk = await waitFor(() => {
       const n = scopeRow(row.name)?.querySelector<HTMLButtonElement>(`button[aria-label="${row.name}"]`)
       return n?.getAttribute('aria-expanded') === 'true' && row.subs?.every((sub) => scopeChild(sub.path))
-    }, 10000)), `${row.name} 点击后展开子项`)
+    }, 10000)
+    need(!!expandedOk, `${row.name} 点击后展开子项`, JSON.stringify({
+      expanded: scopeRow(row.name)?.querySelector<HTMLButtonElement>(`button[aria-label="${row.name}"]`)
+        ?.getAttribute('aria-expanded') ?? null,
+      layer: !!document.querySelector('[data-kind="sub"]'),
+      children: Array.from(document.querySelectorAll('[data-scope-child]'))
+        .map((el) => el.getAttribute('data-scope-child')),
+      want: (row.subs ?? []).map((sub) => sub.path),
+    }))
     check(!row.excluded && (row.subs ?? []).every((sub) => sub.checked),
       `${row.name} 及子项默认勾选`, JSON.stringify(row))
     check(scopeRow(row.name)?.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') === 'true',

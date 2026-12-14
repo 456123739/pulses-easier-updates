@@ -26,7 +26,13 @@ const browser = await chromium.launch({
   ...(exe ? { executablePath: exe } : {}),
   args: ['--no-sandbox'],
 })
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+// 视口可调：真机窗口默认约 944×668，比 1440×900 更容易让浮层顶到窗口底
+// （Floating3DLayer 的"推回视口"曾在这种情况下无限 setPos → React #185）。
+const vpRaw = process.env.PULSES_E2E_VIEWPORT || '1440x900'
+const [vpW, vpH] = vpRaw.split('x').map((n) => Number(n) || 0)
+const page = await browser.newPage({
+  viewport: { width: vpW || 1440, height: vpH || 900 },
+})
 page.on('console', (m) => {
   const text = m.text()
   if (m.type() === 'error') errors.push(text)

@@ -142,10 +142,18 @@ export default function Floating3DLayer({
     endDotRef.current?.setAttribute('cy', String(ey))
   }, [height])
 
+  // 位置没变就别换新对象：setPos 的新对象会让依赖 pos 的 effect 再跑一轮。
+  // 小窗口/高 DPI 下"内容比窗口高、推不到合适位置"时，那一轮会永远重复 →
+  // React「Maximum update depth exceeded」(#185) 把整页打崩（真机验收撞到过）。
+  const commitPos = useCallback((next: Pos) => {
+    setPos((prev) => (prev && prev.left === next.left && prev.top === next.top
+      && prev.width === next.width ? prev : next))
+  }, [])
+
   const sync = useCallback(() => {
     if (!anchor || movedRef.current) return
-    setPos(computePos(anchor, width, measuredHeightRef.current || height, overlap))
-  }, [anchor, width, height, overlap])
+    commitPos(computePos(anchor, width, measuredHeightRef.current || height, overlap))
+  }, [anchor, width, height, overlap, commitPos])
 
   // 不用 offsetWidth/offsetHeight：那会强制同步布局，拖动时每帧两次。
   const bounds = useCallback(() => {
@@ -239,7 +247,7 @@ export default function Floating3DLayer({
       rafRef.current = 0
     }
     if (open) {
-      setPos(computePos(anchor!, width, measuredHeightRef.current || height, overlap))
+      commitPos(computePos(anchor!, width, measuredHeightRef.current || height, overlap))
       updateConnector()
     }
     // anchor 换人时才重置；width/height 变化走下面的常规同步
@@ -328,10 +336,14 @@ export default function Floating3DLayer({
     const dy = Math.max(0, r.bottom - (window.innerHeight - EDGE))
     const dx = Math.max(0, r.right - (window.innerWidth - EDGE))
     if (dy <= 0 && dx <= 0) return
-    setPos((prev) => prev && {
-      ...prev,
-      top: Math.max(EDGE, prev.top - dy),
-      left: Math.max(EDGE, prev.left - dx),
+    setPos((prev) => {
+      if (!prev) return prev
+      const top = Math.max(EDGE, prev.top - dy)
+      const left = Math.max(EDGE, prev.left - dx)
+      // 已经贴到 EDGE 还是放不下（内容比窗口高）：原样返回旧对象，React 不再
+      // 重渲染、本 effect 也不再重跑 —— 这就是以前 #185 死循环的出口。
+      if (top === prev.top && left === prev.left) return prev
+      return { ...prev, top, left }
     })
   }, [open, height, pos])
 

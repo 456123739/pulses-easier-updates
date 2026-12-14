@@ -121,7 +121,10 @@ def main() -> int:
                 proc.wait(timeout=5)
             except Exception:                            # noqa: BLE001
                 proc.kill()
-        shutil.rmtree(tmp, ignore_errors=True)
+        if os.environ.get("PULSES_HARNESS_KEEP"):
+            print(f"[keep] 保留现场：{tmp}")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

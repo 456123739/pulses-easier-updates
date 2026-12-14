@@ -85,6 +85,14 @@ jobs:
           python scripts/dev/make_export_fixture.py export-fixture
           node scripts/dev/e2e_export.mjs --instance export-fixture/DemoPack --out export-out/DemoPack.eapack --port 8141 --min-index 1
 
+      # 页面内驱动（真机端到端用的同一份 harness）先在本机 Chromium 里跑一遍：
+      # 视口设成真机默认窗口 944×668 —— 小窗口才会暴露"行在可视区外""浮层越界"
+      # 这类真机问题（0.13.16 的真机失败就是这两个）。比真机那步快且可复现。
+      - name: 页面内驱动（Chromium，同真机窗口 944×668）
+        env:
+          PULSES_E2E_VIEWPORT: "944x668"
+        run: python scripts/dev/run_harness_local.py
+
       # GitHub 的 runner 镜像里没有 WebView2 运行时（只有 Edge 浏览器），先装上
       - name: 安装 WebView2 运行时
         shell: pwsh
