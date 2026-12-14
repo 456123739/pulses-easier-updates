@@ -27,11 +27,19 @@ class RuntimeAvailableCase(unittest.TestCase):
                 self.assertTrue(host_mod.runtime_available())
 
     def test_no_runtime_is_false(self):
+        """三处都找不到才判"没有"：目录、注册表、Edge 本体。
+
+        注意要同时屏蔽注册表检测 —— 在真的 Windows 机器上（CI runner）注册表里
+        本来就有 WebView2，不屏蔽的话这条用例测的就不是"没有运行时"这个分支。
+        """
         with tempfile.TemporaryDirectory() as tmp:
             env = {"LOCALAPPDATA": tmp, "ProgramFiles": "", "ProgramFiles(x86)": ""}
             with mock.patch.dict(os.environ, env, clear=False), \
                     mock.patch.object(launch_mod.sys, "platform", "win32"), \
-                    mock.patch.object(host_mod.sys, "platform", "win32"):
+                    mock.patch.object(host_mod.sys, "platform", "win32"), \
+                    mock.patch.object(launch_mod, "_runtime_from_registry", lambda: ""):
+                ok, why = launch_mod.probe_runtime()
+                self.assertFalse(ok, why)
                 self.assertFalse(launch_mod.runtime_available())
                 self.assertFalse(host_mod.runtime_available())
 
