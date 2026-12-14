@@ -279,7 +279,9 @@ def main():
             pass
         # 强制退出：防止非 daemon 线程（如 ThreadPoolExecutor worker）
         # 阻止进程结束。文件句柄由 OS 回收。
-        import os
+        # 这里**不能**写 `import os`：函数里出现 import 会把 os 变成局部变量，
+        # 于是函数开头 `os.environ[...]`（WebView2 缺失时的回退原因）直接
+        # UnboundLocalError —— 恰好只在"退回旧界面"的机器上崩。
         try:
             os._exit(0)
         except Exception:  # noqa: BLE001, S110

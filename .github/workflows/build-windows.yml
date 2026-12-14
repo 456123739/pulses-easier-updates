@@ -48,6 +48,12 @@ jobs:
           python -m pip install pyflakes
           python -m pyflakes app
 
+      # 函数里写 import X 会把 X 变成局部变量：若在同函数更早的行用过 X，
+      # 那条路径一跑就 UnboundLocalError（WebView2 缺失退回 Tk 时就这样崩过）。
+      # 编译器和 pyflakes 都不报，这里单独扫一遍。
+      - name: 启动/导入自检（函数内 import 遮蔽）
+        run: python scripts/dev/check_shadowed_imports.py app main.py scripts
+
       # 新界面（React）：先装依赖并做类型检查，再构建产物给 PyInstaller 收进去
       - name: 构建新界面（类型检查 + 产物）
         working-directory: web

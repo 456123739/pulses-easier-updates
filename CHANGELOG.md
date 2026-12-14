@@ -1,5 +1,47 @@
 # Pulses Easier 更新日志
 
+## v0.13.12 — 修掉"退回旧界面"时的启动崩溃
+
+```
+File "main.py", line 191, in main
+UnboundLocalError: cannot access local variable 'os' where it is not associated with a value
+```
+
+### 原因
+
+`main()` 的退出清理里写了一句 `import os`（为了 `os._exit(0)`）。函数内出现
+import 会让 `os` 在整个函数里变成**局部变量**，于是函数开头这句
+
+```python
+os.environ["PULSES_WEB_FALLBACK"] = _WEB_FALLBACK_REASON
+```
+
+在执行到那次 import 之前就抛 `UnboundLocalError`。
+
+它只在 `_WEB_FALLBACK_REASON` 有值时才执行——也就是 **WebView2 缺失、要退回
+旧界面**的机器。这类玩家点开 exe 直接闪退，日志里只有这一行；而开发机和
+装了 WebView2 的机器一切正常，所以长期没被发现。
+
+### 修法
+
+* 去掉函数内的 `import os`（模块级已有），保留 `os._exit(0)` 的行为
+* 新增 `scripts/dev/check_shadowed_imports.py`：扫描"函数里 import X，却在
+  更早的行用了 X"这类写法（编译器和 pyflakes 都不报，只有跑到那条路径才崩），
+  并接入 Windows CI 作为阻断项
+* 新增两条回归：
+  * 全仓扫描必须干净
+  * 真的把 `main()` 跑到"退回 Tk"的路径上（伪 MainWindow + 伪 Splash），
+    断言不抛异常、回退原因确实写进 `PULSES_WEB_FALLBACK`、退出时仍调用 `os._exit(0)`
+
+### 验证
+
+* 把 `import os` 放回去：回归测试立刻复现同一条 `main.py:191: UnboundLocalError`
+* 去掉后：**841 passed, 1 skipped**（v0.13.11 为 839）
+* Windows CI 新增静态门后全绿
+
+> 如果你之前拿到的是 0.13.11 及更早的包，且机器没装 WebView2（或禁用了它），
+> 表现就是双击无反应/闪退——这一版才真正能退回旧界面。
+
 ## v0.13.11 — 开发者端：子项浮层、列表滚动与导出取用
 
 三个来自实际使用的问题。
