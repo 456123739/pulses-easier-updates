@@ -667,8 +667,14 @@ async function basicSuite() {
   const jarBefore = readFileSync(join(fixture.pack, 'mods/old.jar'), 'utf8')
   writeFileSync(join(fixture.pack, 'config/shipped.toml'), 'tampered = true\n')
   await call('update.apply', {}, '开始更新（此时磁盘已被改过）')
+  // 60s：慢机器/无桌面会话里"开始更新 → 检测外部改动 → 暂停"曾经卡到 30s 以上，
+  // 30s 阈值把一条真的能用的产品判定成失败（失败时把状态一起打出来，别再靠猜）。
   const pausedShown = await waitFor(async () =>
-    /更新已暂停/.test(await bodyText()), 30000)
+    /更新已暂停/.test(await bodyText()), 60000)
+  if (!pausedShown) {
+    const snap = await flowState().catch(() => null)
+    console.log('  暂停没显示时的后端状态：' + JSON.stringify(snap?.paused ?? null))
+  }
   check(!!pausedShown, '检测到外部改动后暂停并提示')
   const pausedSnap = await flowState()
   check(pausedSnap?.paused?.stage === 'start' &&
@@ -676,7 +682,7 @@ async function basicSuite() {
         JSON.stringify(pausedSnap?.paused))
   check(readFileSync(join(fixture.pack, 'mods/old.jar'), 'utf8') === jarBefore,
         '暂停期间没有改动任何文件')
-  await clickText('继续更新', { exact: true })
+  await clickText('继续更新', { exact: true, timeout: 30000 })
   const resumed = await waitFor(async () =>
     /更新完成/.test(await bodyText()), 120000)
   check(!!resumed, '选择继续后更新完成')
