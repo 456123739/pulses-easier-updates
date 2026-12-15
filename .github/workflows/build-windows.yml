@@ -60,7 +60,8 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npx tsc --noEmit
-          npm run build
+          # DIAG: 暂时不压缩，崩溃组件栈里保留组件名（定位 React #185 后改回）
+          npm run build -- --minify false
           npm run test:safe
 
       # 交付版本：测试失败必须挡住出包（以前是 continue-on-error，
