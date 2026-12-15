@@ -467,16 +467,19 @@ async function basicSuite() {
   await clickText('开发者', { exact: true })
   check(await waitBody(/第一步 · 选择导出内容/), '切到开发者视图')
 
-  // 识别在后台跑：等 phase 离开 loading，别用"标题一直在"的页面文案当判据
-  const waitDevIdle = () => waitFor(async () => {
+  // 识别在后台跑：等 phase 离开 loading，别用"标题一直在"的页面文案当判据。
+  // 还要等这一次操作真的落地：刚点完时后端可能还是上一次/初始快照，
+  // 只看 phase !== 'loading' 会立刻返回旧状态（CI 上就撞过：实例还没识别完
+  // 就断言 mode=instance）。predicate 用来确认是"这次"的结果。
+  const waitDevIdle = (ok, timeout = 60000) => waitFor(async () => {
     const d = await devState()
-    return d && d.phase !== 'loading' ? d : null
-  }, 60000)
+    return d && d.phase !== 'loading' && ok(d) ? d : null
+  }, timeout)
 
   // STEP 1 = 整合包定位，主路径是本地实例目录（不用先让启动器导出）
   await setPicks([fixture.pack])
   await clickText('开发者端整合包定位', { exact: true })
-  let dev = await waitDevIdle()
+  let dev = await waitDevIdle((d) => d.mode === 'instance' && Boolean(d.instance?.root))
   check(dev?.mode === 'instance' && Boolean(dev?.instance?.root),
         '开发者定位本地实例', JSON.stringify(dev?.mode))
   check((dev?.strategies ?? []).length >= 2, '开发者列出更新范围',
@@ -485,7 +488,7 @@ async function basicSuite() {
   // 同一个入口也认启动器导出的包
   await setPicks([fixture.zip])
   await clickText('开发者端整合包定位', { exact: true })
-  dev = await waitDevIdle()
+  dev = await waitDevIdle((d) => d.mode === 'zip' && d.source?.name === 'E2EPack.zip')
   check(dev?.mode === 'zip' && dev?.source?.name === 'E2EPack.zip',
         '导出包也认（zip）', JSON.stringify(dev?.source))
 
@@ -506,7 +509,8 @@ async function basicSuite() {
   writeFileSync(join(fixture.pack, 'screenshots', 'shot.png'), 'PNG')
   await setPicks([fixture.pack])
   await clickText('开发者端整合包定位', { exact: true })
-  dev = await waitDevIdle()
+  dev = await waitDevIdle((d) => ['optifine', 'mods-disabled', 'screenshots']
+    .every((k) => (d.specials ?? []).some((x) => x.key === k)))
   const specialKeys = (dev?.specials ?? []).map((x) => x.key)
   check(['optifine', 'mods-disabled', 'screenshots'].every((k) => specialKeys.includes(k)),
         '特殊导出选项只列出扫到的内容', JSON.stringify(specialKeys))
@@ -676,7 +680,12 @@ async function basicSuite() {
 
   // ---- 暂停（收尾用例）：扫描之后被外部改动 ----
   await clickText('玩家', { exact: true })
-  check(await waitBody(/更新策略/), '切回玩家视图')
+  // 等玩家视图真的挂上再继续：以前等 /更新策略/，开发者的
+  // 「第二步 · 更新策略与确认」也匹配，角色切换还没完成/被拒时测试照样往下走，
+  // 后面在开发者视图里等暂停条（只在玩家视图里）必然超时。
+  check(await waitFor(async () =>
+    (await page.locator('[aria-label="玩家端定位整合包"]').count()) > 0, 15000),
+  '切回玩家视图')
   await call('pack.scan', {}, '重新扫描（暂停用例准备）')
   await waitScanDone()
   const jarBefore = readFileSync(join(fixture.pack, 'mods/old.jar'), 'utf8')

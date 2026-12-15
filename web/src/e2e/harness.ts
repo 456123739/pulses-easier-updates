@@ -1007,7 +1007,9 @@ async function basicSuite(fx: BasicFixture, work: string): Promise<void> {
 async function downloadSuite(dl: DownloadFixture): Promise<void> {
   // 上一段把身份切成了开发者，先切回玩家（同一条流水线里跑两套）
   await clickText('玩家', { exact: true })
-  need(await waitText(/更新策略/), '切回玩家视图')
+  // 等真正的玩家视图挂上；/更新策略/ 在开发者「第二步 · 更新策略与确认」里也有
+  need(!!(await waitFor(() =>
+    document.querySelector('[aria-label="玩家端定位整合包"]'), 15000)), '切回玩家视图')
   await call('update.clear', {}, '清空上一轮比对')
   setPicks([dl.pack])
   await clickText('定位整合包')
