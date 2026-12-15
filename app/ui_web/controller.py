@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from pathlib import Path
 
 from ..core import __version__ as APP_VERSION
@@ -81,8 +82,15 @@ class AppController:
         role = "developer" if role == "developer" else "player"
         with self._lock:
             current = self._role
-        if role != current and (self.flow._transition_busy() or self.dev.busy()):
-            raise ApiError("BUSY", "当前流程正在进行，暂时不能切换角色")
+        if role != current:
+            # 工作线程"刚推完 done、还没退出"的那一下也算 busy：用户这时候点
+            # 角色会先吃一个报错吐司、还得再点一次（端到端在 CI 上正好撞到：
+            # 导出刚完成就点「玩家」被拒）。给最多 2 秒让它收尾，而不是直接拒绝。
+            deadline = time.monotonic() + 2.0
+            while self.flow._transition_busy() or self.dev.busy():
+                if time.monotonic() >= deadline:
+                    raise ApiError("BUSY", "当前流程正在进行，暂时不能切换角色")
+                time.sleep(0.05)
         with self._lock:
             self._role = role
         self._push_state()
