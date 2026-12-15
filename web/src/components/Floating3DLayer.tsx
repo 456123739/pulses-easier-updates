@@ -112,6 +112,31 @@ export default function Floating3DLayer({
   const onGeometryRef = useRef<Props['onGeometry']>(undefined)
   onGeometryRef.current = onGeometry
 
+  // DIAG（临时）：记录"短时间内的连续重渲染"，定位 #185 到底是哪个状态在变。
+  if (typeof window !== 'undefined') {
+    const w = window as unknown as { __layerDiag?: { n: number; t: number } }
+    const now = performance.now()
+    const d = w.__layerDiag ?? (w.__layerDiag = { n: 0, t: now })
+    if (now - d.t < 400) {
+      d.n += 1
+      if (d.n === 40) {
+        const host = hostRef.current
+        const hr = host ? host.getBoundingClientRect() : null
+        console.error('[layer-spin]', JSON.stringify({
+          open, pos, height, moved, reduce,
+          movedRef: movedRef.current, measuredRef: measuredHeightRef.current,
+          anchor: anchor ? `${anchor.getAttribute('aria-label') ?? anchor.tagName}#${anchor.isConnected}` : null,
+          inner: [window.innerWidth, window.innerHeight],
+          host: hr ? [Math.round(hr.left), Math.round(hr.top), Math.round(hr.width), Math.round(hr.height), Math.round(hr.bottom)] : null,
+          off: offRef.current,
+        }))
+      }
+    } else {
+      d.t = now
+      d.n = 0
+    }
+  }
+
   const measureAnchor = useCallback(() => {
     if (anchor && anchor.isConnected) {
       anchorRectRef.current = anchor.getBoundingClientRect()
