@@ -2,6 +2,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import WindowFrame from './components/WindowFrame'
+import ErrorBoundary from './components/ErrorBoundary'
 import { useApp } from './store/app'
 import { usePlayer } from './store/player'
 import { useUi } from './store/ui'
@@ -19,7 +20,9 @@ if (!root) throw new Error('#root not found')
 createRoot(root).render(
   <React.StrictMode>
     <WindowFrame>
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
     </WindowFrame>
   </React.StrictMode>,
 )

@@ -463,7 +463,9 @@ async function finish(): Promise<void> {
   finishing = true
   try {
     const errors = consoleErrors.filter((e) => !/ERR_ABORTED|net::ERR/.test(e))
-    check(errors.length === 0, '无控制台错误', errors.join(' | ').slice(0, 400))
+    const crash = window.__pe_crash
+    if (crash) errors.push(`UI 崩溃：${crash.stack}`)
+    check(errors.length === 0, '无控制台错误', errors.join(' | ').slice(0, 1200))
     const payload = {
       ok: steps.length > 0 && !reportError && steps.every((s) => s.ok),
       steps,
