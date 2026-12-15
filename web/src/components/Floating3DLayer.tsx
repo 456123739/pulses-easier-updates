@@ -10,7 +10,6 @@
  */
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { countRender } from '@/diagRenders'
 import { createPortal } from 'react-dom'
 import type { RectLike } from '@/lib/safeTriangle'
 import styles from './Floating3DLayer.module.css'
@@ -112,33 +111,6 @@ export default function Floating3DLayer({
   const anchorRectRef = useRef<{ left: number; top: number; right: number; bottom: number; width: number; height: number } | null>(null)
   const onGeometryRef = useRef<Props['onGeometry']>(undefined)
   onGeometryRef.current = onGeometry
-
-  // DIAG（临时）：短时间连续重渲染时打印各组件渲染计数与状态轨迹。
-  countRender('Floating3DLayer')
-  if (typeof window !== 'undefined') {
-    const w = window as unknown as {
-      __layerDiag?: { n: number; t: number; trail: string[] }
-      __peRenders?: Record<string, number>
-    }
-    const now = performance.now()
-    const d = w.__layerDiag ?? (w.__layerDiag = { n: 0, t: now, trail: [] })
-    d.trail.push(`${Math.round(now)}:${pos ? `${pos.left.toFixed(0)},${pos.top.toFixed(0)}` : '-'}/${height}/${moved ? 1 : 0}`)
-    if (d.trail.length > 12) d.trail.shift()
-    if (now - d.t < 400) {
-      d.n += 1
-      if (d.n === 40) {
-        console.error('[layer-spin]', JSON.stringify({
-          renders: { ...(w.__peRenders ?? {}) },
-          trail: d.trail,
-          reduce, inner: [window.innerWidth, window.innerHeight],
-          off: offRef.current, measuredRef: measuredHeightRef.current,
-        }))
-      }
-    } else {
-      d.t = now
-      d.n = 0
-    }
-  }
 
   const measureAnchor = useCallback(() => {
     if (anchor && anchor.isConnected) {
@@ -312,7 +284,11 @@ export default function Floating3DLayer({
     const el = bodyRef.current
     if (!el) return
     const measure = () => {
-      const next = el.offsetHeight
+      // 用 getBoundingClientRect().height（含小数）而不是 offsetHeight（取整）：
+      // 找位置用的是 rect，越界修正用的也是 rect —— 两把尺子必须一样。
+      // 取整会让"夹到正好贴边"的 top 与真实底边差 0.2px，越界修正再把 top
+      // 往回顶 0.2px，下一次同步又夹回原位 → 每轮 0.2px 永远来回（#185）。
+      const next = el.getBoundingClientRect().height
       measuredHeightRef.current = next
       setHeight(next)
     }
@@ -363,20 +339,8 @@ export default function Floating3DLayer({
     const r = host.getBoundingClientRect()
     const dy = Math.max(0, r.bottom - (window.innerHeight - EDGE))
     const dx = Math.max(0, r.right - (window.innerWidth - EDGE))
-    if (dy <= 0 && dx <= 0) return
-    // DIAG（临时）：记录越界修正的输入与进度
-    if (typeof window !== 'undefined') {
-      const w = window as unknown as { __ov?: number }
-      w.__ov = (w.__ov ?? 0) + 1
-      if (w.__ov % 8 === 1) {
-        console.error('[ov]', JSON.stringify({
-          n: w.__ov, dy, dx, rb: r.bottom, rt: r.top, rh: r.height,
-          oh: host.offsetHeight, ih: window.innerHeight,
-          posTop: pos?.top, height, measured: measuredHeightRef.current,
-          hostStyleTop: host.style.top, tf: host.style.transform,
-        }))
-      }
-    }
+    // 亚像素不算越界：小数像素差不可能靠 setPos 消到 0，硬修就是死循环。
+    if (dy <= 0.5 && dx <= 0.5) return
     setPos((prev) => {
       if (!prev) return prev
       const top = Math.max(EDGE, prev.top - dy)
