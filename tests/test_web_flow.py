@@ -169,6 +169,86 @@ class WebFlowCase(unittest.TestCase):
             thread.join(60)
         self.assertIn("完整性校验未通过", self.ctl.flow.error or "")
 
+    def test_rescan_after_signature_failure_still_fails(self):
+        """回归：验签失败一次后，再点一次"比对"不能跳过校验直接放行。
+
+        推迟验签把待验状态挂在 update_info["signature"] 上；失败后它被改成
+        失败原因（不再是 pending），若只在 pending 时验，重扫就会绕过验签。
+        """
+        self.api.invoke("update.pick", {"path": str(self.update)})
+        failure = (False, "完整性校验不通过（包内容与签名不符）")
+        with mock.patch.object(eapack_mod, "verify_entries", return_value=failure) as ve:
+            for attempt in range(2):
+                self.api.invoke("pack.scan", {})
+                thread = self.ctl.flow._thread
+                assert thread is not None
+                thread.join(60)
+                self.assertIn("完整性校验未通过", self.ctl.flow.error or "",
+                              f"第 {attempt + 1} 次比对必须仍然被验签拦下")
+                self.assertIsNone(self.ctl.flow.diff,
+                                  "验签失败不能留下可应用的差异计划")
+            self.assertEqual(ve.call_count, 2, "每次比对都要验签")
+        res = self.api.invoke("update.apply", {})
+        self.assertFalse(res["ok"], f"验签失败后不应能开始应用：{res}")
+        self.assertIn("请先比对", (res.get("error") or {}).get("message", ""))
+
+    def test_rescan_reverifies_signature_after_previous_success(self):
+        """上一次比对验签通过后，包被换掉再比对仍要验签（不能因为状态是 ok 就跳过）。"""
+        self._scan()
+        flow = self.ctl.flow
+        self.assertEqual(flow.update_info["signature"], "ok")
+        from app.core.differ import _new_hasher
+        h = _new_hasher("blake2b")
+        h.update(b"TAMPERED!!")
+        new_value = h.hexdigest()
+        with zipfile.ZipFile(self.update) as zf:
+            items = [(i, zf.read(i.filename)) for i in zf.infolist()]
+        tmp = Path(str(self.update) + ".tmp")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+            for info, data in items:
+                if info.filename == "overrides/mods/added.jar":
+                    data = b"TAMPERED!!"
+                elif info.filename == "ea_hashes.json":
+                    d = json.loads(data)
+                    d["files"]["mods/added.jar"]["value"] = new_value
+                    data = json.dumps(d, ensure_ascii=False, indent=2).encode()
+                zf.writestr(info.filename, data)
+        tmp.replace(self.update)
+        self.api.invoke("pack.scan", {})
+        flow._thread.join(60)
+        self.assertIn("完整性校验未通过", flow.error or "",
+                      "清单哈希被同步改掉后只剩签名能发现，重扫必须重新验签")
+        self.assertIsNone(flow.diff)
+
+    def test_failed_rescan_invalidates_previous_plan(self):
+        """上一次比对成功的计划，在新一次比对失败后必须作废。
+
+        以前扫描失败只写 error，旧的 diff + compare_root 仍在；界面「写入更新」
+        可点，会拿旧计划配这次解压出的新内容写盘。
+        """
+        self._scan()
+        flow = self.ctl.flow
+        self.assertIsNotNone(flow.diff)
+        # 改包内内容、不改 ea_hashes.json：第二次比对的"清单 vs 内容"校验会失败
+        with zipfile.ZipFile(self.update) as zf:
+            items = [(i, zf.read(i.filename)) for i in zf.infolist()]
+        tmp = Path(str(self.update) + ".tmp")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+            for info, data in items:
+                if info.filename == "overrides/mods/added.jar":
+                    data = b"EVIL"
+                zf.writestr(info.filename, data)
+        tmp.replace(self.update)
+
+        self.api.invoke("pack.scan", {})
+        flow._thread.join(60)
+        self.assertIn("内容校验失败", flow.error or "")
+        self.assertIsNone(flow.diff, "失败的比对不能留着旧计划")
+        self.assertIsNone(flow.compare_root)
+        res = self.api.invoke("update.apply", {})
+        self.assertFalse(res["ok"], f"比对失败后不应能开始应用：{res}")
+        self.assertIn("请先比对", (res.get("error") or {}).get("message", ""))
+
     def test_scan_rejected_when_another_window_holds_lock(self):
         from app.core import pack_lock
         lock = pack_lock.PackLock(self.inst, "更新").acquire()

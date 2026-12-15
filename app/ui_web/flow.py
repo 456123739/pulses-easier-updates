@@ -425,6 +425,11 @@ class Flow:
     def _prepare_scan(self, *, resume: bool = False) -> None:
         self.phase = PHASE_SCAN
         self.error = None
+        # 新一次比对立即作废旧计划：扫描可能中途失败（验签/清单/锁/IO）。
+        # 若失败后还留着上一次的 diff + compare_root，界面上的「写入更新」
+        # 照样可点，拿旧计划配这次解压出来的内容写盘。
+        self.diff = None
+        self.compare_root = None
         self._abort.clear()
         if not resume:
             # 上一次续传没走完就失败时，标志会残留；普通"比对变更"绝不能
@@ -589,7 +594,10 @@ class Flow:
                     f"更新包内容校验失败：{len(bad)} 个文件与清单不一致")
             # 签名（v2）在这同一次解压里验完：摘要就是刚才写文件时顺手算的，
             # 不再为了验签把整包内容读第二遍。
-            if self.update_info.get("signature") == "pending":
+            # 每次都验，不能只在 signature == "pending" 时验：验失败后状态会被
+            # 改成失败原因，再点一次"比对"就会跳过校验直接放行（重扫绕过验签）。
+            if self._sig_ctx is not None or \
+                    self.update_info.get("signature") == "pending":
                 ok, why = eapack_mod.verify_entries(self._sig_ctx or {}, digests)
                 with self._lock:
                     self.update_info["signature"] = "ok" if ok else why
@@ -674,6 +682,8 @@ class Flow:
         except Exception as exc:                            # noqa: BLE001
             self.phase = PHASE_IDLE
             self.error = str(exc)
+            self.diff = None
+            self.compare_root = None
             self.bus.log(f"比对失败：{exc}", "ERROR")
             self.controller.push_state()
         finally:

@@ -83,11 +83,17 @@ class AppController:
         with self._lock:
             current = self._role
         if role != current:
-            # 工作线程"刚推完 done、还没退出"的那一下也算 busy：用户这时候点
-            # 角色会先吃一个报错吐司、还得再点一次（端到端在 CI 上正好撞到：
-            # 导出刚完成就点「玩家」被拒）。给最多 2 秒让它收尾，而不是直接拒绝。
+            # 正在跑流程（扫描/下载/应用/导出/加载）：立刻拒绝，与以前一致。
+            # 以前这里对"阶段已结束、工作线程还在收尾"的情形也直接拒绝——用户
+            # （以及 CI 端到端）恰好在那几十毫秒里点角色会先吃一个报错吐司、
+            # 还得再点一次。现在只对这种"收尾中的线程"最多等 2 秒；真正在忙
+            # 的流程不等，免得点击后卡住 Api 锁白白等 2 秒才报 BUSY。
             deadline = time.monotonic() + 2.0
-            while self.flow._transition_busy() or self.dev.busy():
+            while True:
+                if self.flow.busy() or self.dev.busy():
+                    raise ApiError("BUSY", "当前流程正在进行，暂时不能切换角色")
+                if not self.flow._transition_busy():
+                    break
                 if time.monotonic() >= deadline:
                     raise ApiError("BUSY", "当前流程正在进行，暂时不能切换角色")
                 time.sleep(0.05)

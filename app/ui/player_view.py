@@ -484,13 +484,19 @@ class PlayerView(ctk.CTkFrame):
             pass
 
     def _check_pending_signature(self, digests: dict) -> None:
-        """v2 签名：用解压时顺手算出的内容摘要验（同一次读取，不再读第二遍）。"""
-        if getattr(self, "_signature_state", "") != "pending":
+        """v2 签名：用解压时顺手算出的内容摘要验（同一次读取，不再读第二遍）。
+
+        每次都验：验失败后 `_signature_state` 存的是失败原因而不是 "pending"，
+        如果只在 pending 时验，再点一次"比对"就会跳过校验直接放行。
+        """
+        if self._sig_ctx is None and getattr(self, "_signature_state", "") != "pending":
             return
+        was_ok = getattr(self, "_signature_state", "") == "ok"
         ok, why = eapack_mod.verify_entries(self._sig_ctx or {}, digests or {})
         self._signature_state = "ok" if ok else why
         if ok:
-            self.ui_post(self.log.log, "info", "更新包完整性校验通过")
+            if not was_ok:
+                self.ui_post(self.log.log, "info", "更新包完整性校验通过")
         else:
             msg = f"更新包完整性校验未通过：{why}"
             self.ui_post(self.log.log, "error", msg)

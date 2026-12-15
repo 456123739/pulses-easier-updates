@@ -102,6 +102,28 @@ class TkDeferredSignatureCase(unittest.TestCase):
             f"验签失败必须进 _extract_error（应用前会被 _wait_extracted 拦下）："
             f"{self.pv._extract_error}")
 
+    def test_failed_signature_is_rechecked_on_next_scan(self):
+        """回归：验签失败后状态是失败原因（不是 pending），重扫不能跳过校验。"""
+        pack = make_signed_zip(self.tmp)
+        self.pv.log.log = lambda level, msg: None
+        self.pv._on_update_pack_dropped([pack])
+        self.pv._extract_error = []
+        self.pv.ui_post = lambda fn, *a, **k: fn(*a, **k)
+        digests = {
+            "ea_settings.json": (2, hashlib.sha1(b"{}").hexdigest()),
+            "overrides/mods/a.jar": (3, hashlib.sha1(b"BBB").hexdigest()),
+            "ea_manifest.json": (2, hashlib.sha1(b"{}").hexdigest()),
+        }
+        self.pv._check_pending_signature(digests)
+        self.assertTrue(any("完整性校验未通过" in m
+                            for m in self.pv._extract_error))
+        # 重扫会把 _extract_error 清空，再验一次仍然必须失败
+        self.pv._extract_error = []
+        self.pv._check_pending_signature(digests)
+        self.assertTrue(any("完整性校验未通过" in m
+                            for m in self.pv._extract_error),
+                        "重扫不能丢弃上一次的验签失败状态并跳过校验")
+
 
 if __name__ == "__main__":
     unittest.main()
