@@ -3,6 +3,7 @@ import { invoke, pickPath } from '@/bridge'
 import type { AppState, DevSnapshot, DevStrategy, RecentPack } from '@/bridge/protocol'
 import { isInSafeRegion, pointInRect, type RectLike } from '@/lib/safeTriangle'
 import { useApp } from '@/store/app'
+import { countRender } from '@/diagRenders'
 import { useUi } from '@/store/ui'
 import DropZone from './DropZone'
 import Floating3DLayer from './Floating3DLayer'
@@ -68,6 +69,7 @@ function fmtBytes(bytes: number | undefined): string {
 }
 
 export default function DeveloperView() {
+  countRender('DeveloperView')
   const dev = useApp((s) => s.state?.dev)
   const connected = useApp((s) => s.connected)
   const pushToast = useApp((s) => s.pushToast)

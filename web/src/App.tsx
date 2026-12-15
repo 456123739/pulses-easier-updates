@@ -4,6 +4,7 @@ import { invoke, subscribe, whenReady } from '@/bridge'
 import { expandWindow, isDesktop } from '@/window'
 import type { AppState } from '@/bridge/protocol'
 import { useApp } from '@/store/app'
+import { countRender } from '@/diagRenders'
 import Splash from '@/components/Splash'
 import Shell from '@/components/Shell'
 import DialogHost from '@/components/DialogHost'
@@ -20,6 +21,7 @@ import { useUi } from '@/store/ui'
 const MarkdownEditorSheet = lazy(() => import('@/components/MarkdownEditorSheet'))
 
 export default function App() {
+  countRender('App')
   const booting = useApp((s) => s.booting)
   const setBooting = useApp((s) => s.setBooting)
   const setState = useApp((s) => s.setState)

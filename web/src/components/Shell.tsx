@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { useApp } from '@/store/app'
+import { countRender } from '@/diagRenders'
 import Sidebar from './Sidebar'
 import PlayerView from './PlayerView'
 import DeveloperView from './DeveloperView'
@@ -8,6 +9,7 @@ import styles from './Shell.module.css'
 
 /** 主窗口外壳：玻璃侧边栏 + 工作区（玩家 / 开发者两端切换）。 */
 export default function Shell() {
+  countRender('Shell')
   const role = useApp((s) => s.state?.role ?? 'player')
   const reduced = useReducedMotion()
   const motionOff = useApp((s) => s.state?.settings.window_anim === 0)

@@ -32,6 +32,9 @@ const vpRaw = process.env.PULSES_E2E_VIEWPORT || '1440x900'
 const [vpW, vpH] = vpRaw.split('x').map((n) => Number(n) || 0)
 const page = await browser.newPage({
   viewport: { width: vpW || 1440, height: vpH || 900 },
+  // CI 的 Windows 会话里 prefers-reduced-motion 是 reduce（真机上 reduce=true），
+  // 本机默认是 no-preference —— 行为和真机不同，所以可显式对齐。
+  ...(process.env.PULSES_E2E_REDUCED ? { reducedMotion: 'reduce' } : {}),
 })
 page.on('console', (m) => {
   const text = m.text()
