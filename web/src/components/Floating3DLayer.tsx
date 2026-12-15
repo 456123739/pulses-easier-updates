@@ -364,6 +364,19 @@ export default function Floating3DLayer({
     const dy = Math.max(0, r.bottom - (window.innerHeight - EDGE))
     const dx = Math.max(0, r.right - (window.innerWidth - EDGE))
     if (dy <= 0 && dx <= 0) return
+    // DIAG（临时）：记录越界修正的输入与进度
+    if (typeof window !== 'undefined') {
+      const w = window as unknown as { __ov?: number }
+      w.__ov = (w.__ov ?? 0) + 1
+      if (w.__ov % 8 === 1) {
+        console.error('[ov]', JSON.stringify({
+          n: w.__ov, dy, dx, rb: r.bottom, rt: r.top, rh: r.height,
+          oh: host.offsetHeight, ih: window.innerHeight,
+          posTop: pos?.top, height, measured: measuredHeightRef.current,
+          hostStyleTop: host.style.top, tf: host.style.transform,
+        }))
+      }
+    }
     setPos((prev) => {
       if (!prev) return prev
       const top = Math.max(EDGE, prev.top - dy)
